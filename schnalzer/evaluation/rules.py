@@ -1,0 +1,276 @@
+"""Bewertung einer zugeordneten Pass: Sollzeiten, Fehler je Knaller, Auswertung je Schnalzer.
+
+Schuldfrage: Für jeden Knaller gibt es zwei Messwerte.
+
+* Abstandsfehler: Abstand zum Vordermann minus Soll-Abstand. Das ist, was man
+  im Rad hört.
+* Rasterfehler: Abweichung von der Sollzeit. Die Sollzeit ergibt sich aus einer
+  Geraden durch die Nachbarknaller (eine Runde davor bis eine Runde danach) ohne
+  den Knaller selbst.
+
+Ein Knaller bekommt nur dann einen eigenen Fehler, wenn beide in dieselbe
+Richtung zeigen. Beispiele:
+
+* Nr. 5 kommt allein zu früh: kurzer Abstand und vor dem Raster -> Nr. 5 zu früh.
+  Nr. 6 hat danach einen langen Abstand, liegt aber im Raster -> kein Fehler.
+* Nr. 4 kommt zu spät und alle danach schnalzen sauber hinter ihm weiter: nur
+  Nr. 4 hat einen zu langen Abstand -> nur Nr. 4 zu spät. Die anderen folgen
+  ihrem Vordermann richtig.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+
+import numpy as np
+
+from ..analysis.alignment import Alignment
+from ..analysis.onsets import Crack
+
+
+class Fault(str, Enum):
+    OK = "ok"
+    EARLY = "zu früh"
+    LATE = "zu spät"
+    MISSING = "fehlt"
+    WEAK = "zu leise"
+
+
+@dataclass
+class Thresholds:
+    """Vorläufige Schwellen, abgeleitet aus den Rupertigau-Aufnahmen 2026.
+
+    Sieger (Ainring VI): 90 % der Knaller innerhalb ±21 ms.
+    Platz 20 (Ainring III): 90 % innerhalb ±35 ms, deutlich mehr Ausreißer über 25 ms.
+    """
+
+    hint_ms: float = 15.0  # ab hier ein Hinweis
+    fault_ms: float = 25.0  # ab hier ein Fehler (zu früh / zu spät)
+    weak_db: float = 8.0  # so viel leiser als für die Position erwartet = Tonfehler
+    window_slots: int = 9  # Nachbarn je Seite für die Sollzeit
+    blame_ratio: float = 0.4  # Rasterfehler muss mind. so groß sein (relativ), damit der Abstandsfehler zählt
+
+
+@dataclass
+class SlotResult:
+    slot: int  # 0..98
+    position: int  # 1..9
+    round: int  # 1..11
+    time: float | None
+    expected_time: float | None
+    deviation_ms: float | None  # eigener Fehler: + = zu spät, - = zu früh
+    grid_deviation_ms: float | None  # Abweichung von der Sollzeit im Raster
+    gap_deviation_ms: float | None  # Abstand zum Vordermann minus Soll-Abstand
+    gap_prev_ms: float | None  # Abstand zum Vordermann
+    level_db: float | None
+    expected_level_db: float | None
+    fault: Fault
+    hint: bool  # Abweichung über der Hinweisschwelle, aber unter der Fehlerschwelle
+    uncertain: bool
+    clipped: bool = False
+
+
+@dataclass
+class SchnalzerSummary:
+    position: int
+    cracks: int
+    missing: int
+    weak: int
+    early: int
+    late: int
+    mean_deviation_ms: float
+    sd_deviation_ms: float
+    mean_gap_ms: float
+    median_level_db: float
+    expected_level_db: float
+    recommendation: str
+
+
+@dataclass
+class TakeResult:
+    start: float
+    end: float
+    interval_ms: float
+    slots: list[SlotResult]
+    schnalzer: list[SchnalzerSummary]
+    extras: list[Crack]  # nicht zugeordnete Ereignisse (ohne erkannten Nachhall)
+    echoes: int  # als Nachhall/Reflexion erkannte Ereignisse
+    gap_sd_ms: float
+    within_hint_pct: float
+    rating: str
+    notes: list[str] = field(default_factory=list)
+
+
+def _expected_times(times: np.ndarray, window: int) -> tuple[np.ndarray, np.ndarray]:
+    """Sollzeit und örtlicher Soll-Abstand je Platz (Gerade durch die Nachbarn)."""
+    K = len(times)
+    exp = np.full(K, np.nan)
+    step = np.full(K, np.nan)
+    idx = np.arange(K)
+    for k in range(K):
+        lo, hi = max(0, k - window), min(K, k + window + 1)
+        sel = (idx >= lo) & (idx < hi) & (idx != k) & ~np.isnan(times)
+        if sel.sum() >= 4:
+            a, b = np.polyfit(idx[sel], times[sel], 1)
+            exp[k] = a * k + b
+            step[k] = a
+    return exp, step
+
+
+def _own_error(grid_dev: float | None, gap_dev: float | None, th: "Thresholds") -> float | None:
+    """Eigener Fehler eines Knallers aus Raster- und Abstandsfehler (siehe Moduldoku)."""
+    if grid_dev is None:
+        return gap_dev
+    if gap_dev is None:  # Vordermann fehlt: nur das Raster zählt
+        return grid_dev
+    if gap_dev * grid_dev > 0 and abs(grid_dev) >= th.blame_ratio * abs(gap_dev):
+        return gap_dev
+    # Knaller folgt seinem Vordermann richtig oder liegt im Raster: kein eigener Fehler,
+    # verbleibende kleine Abweichung als Restwert (Vorzeichen des Rasters)
+    return float(np.sign(grid_dev) * min(abs(grid_dev), abs(gap_dev)))
+
+
+def _level_model(levels: np.ndarray, positions: np.ndarray) -> np.ndarray:
+    """Erwarteter Pegel je Position (1..9) als Gerade: Nr. 1 leise, Nr. 9 laut."""
+    ok = ~np.isnan(levels)
+    if ok.sum() < 9:
+        return np.full(9, np.nanmedian(levels) if ok.any() else np.nan)
+    med = np.array([np.nanmedian(levels[(positions == p) & ok]) if ((positions == p) & ok).any() else np.nan for p in range(1, 10)])
+    good = ~np.isnan(med)
+    a, b = np.polyfit(np.arange(1, 10)[good], med[good], 1)
+    return a * np.arange(1, 10) + b
+
+
+def _count_text(items: list[tuple[int, str]]) -> str:
+    return ", ".join(f"{n}× {label}" for n, label in items if n)
+
+
+def _recommend(p: int, s: dict, th: Thresholds) -> str:
+    parts: list[str] = []
+    vor = f"Nr. {p - 1}" if p > 1 else "Nr. 9 der Runde davor"
+    systematic = abs(s["mean_dev"]) >= th.hint_ms * 0.8
+    if s["mean_dev"] <= -th.hint_ms / 2 and (s["early"] >= 2 or systematic):
+        parts.append(
+            f"Kommt im Schnitt {abs(s['mean_dev']):.0f} ms zu früh ({s['early']}× deutlich). "
+            f"Den Knall von {vor} bewusst abwarten und etwas später einsetzen."
+        )
+    elif s["mean_dev"] >= th.hint_ms / 2 and (s["late"] >= 2 or systematic):
+        parts.append(
+            f"Kommt im Schnitt {s['mean_dev']:.0f} ms zu spät ({s['late']}× deutlich). "
+            f"Etwas früher ausholen, direkt nach dem Knall von {vor} einsetzen."
+        )
+    elif s["early"] + s["late"] >= 2 or s["sd_dev"] > th.fault_ms * 0.8:
+        detail = _count_text([(s["early"], "zu früh"), (s["late"], "zu spät")])
+        parts.append(
+            f"Einsatz schwankt (±{s['sd_dev']:.0f} ms{', ' + detail if detail else ''}). "
+            "An einem gleichmäßigen Rhythmus arbeiten."
+        )
+    if s["missing"] + s["weak"] > 0:
+        detail = _count_text([(s["missing"], "nicht gehört"), (s["weak"], "zu leise")])
+        parts.append(f"Ton: {detail}. Auf einen sauberen, kräftigen Knall achten.")
+    elif not np.isnan(s["level_gap"]) and s["level_gap"] < -3:
+        parts.append(f"Insgesamt {abs(s['level_gap']):.0f} dB leiser als für Position {p} zu erwarten.")
+    return " ".join(parts) if parts else "Passt. Weiter so."
+
+
+def _rating(gap_sd: float, within: float) -> str:
+    """Grobe Einordnung über die Streuung der Abstände zwischen den Knallern.
+
+    Kalibriert an den Rupertigau-Aufnahmen 2026 (Streuung je Durchgang):
+    Ainring VI (1.) 12-17 ms, Ainring I (2.) 15-17 ms, Ainring V (3.) 19-21 ms,
+    Ainring III (20.) 21,5-22,5 ms, Bergheim I (30.) 19-21 ms.
+    Die offizielle Wertung umfasst mehr als den Takt; das ist nur ein Richtwert.
+    """
+    if gap_sd <= 17.5:
+        return "Sieger-Niveau (sehr gleichmäßig)"
+    if gap_sd <= 21.0:
+        return "Spitzenfeld (gleichmäßig)"
+    if gap_sd <= 23.0:
+        return "Platz-20-Niveau"
+    return "zu unruhig (schwankt stärker als Platz 20)"
+
+
+def evaluate_take(
+    cracks: list[Crack], alignment: Alignment, th: Thresholds | None = None, positions: int = 9
+) -> TakeResult:
+    th = th or Thresholds()
+    K = len(alignment.slots)
+    times = np.array([cracks[i].time if i is not None else np.nan for i in alignment.slots])
+    levels = np.array([cracks[i].level_db if i is not None else np.nan for i in alignment.slots])
+    pos = np.arange(K) % positions + 1
+    exp_t, step = _expected_times(times, th.window_slots)
+    level_exp = _level_model(levels, pos)
+
+    slots: list[SlotResult] = []
+    for k in range(K):
+        ci = alignment.slots[k]
+        p, r = int(pos[k]), k // positions + 1
+        e_lvl = float(level_exp[p - 1])
+        if ci is None:
+            slots.append(SlotResult(k, p, r, None, None if np.isnan(exp_t[k]) else float(exp_t[k]),
+                                    None, None, None, None, None, e_lvl, Fault.MISSING, False, False))
+            continue
+        c = cracks[ci]
+        grid_dev = None if np.isnan(exp_t[k]) else (c.time - exp_t[k]) * 1000
+        gap = None if k == 0 or np.isnan(times[k - 1]) else (c.time - times[k - 1]) * 1000
+        gap_dev = None if gap is None or np.isnan(step[k]) else gap - step[k] * 1000
+        dev = _own_error(grid_dev, gap_dev, th)
+        fault, hint = Fault.OK, False
+        if dev is not None and abs(dev) >= th.fault_ms:
+            fault = Fault.EARLY if dev < 0 else Fault.LATE
+        elif dev is not None and abs(dev) >= th.hint_ms:
+            hint = True
+        if fault == Fault.OK and not c.clipped and c.level_db < e_lvl - th.weak_db:
+            fault = Fault.WEAK
+        uncertain = c.close_neighbor or dev is None or abs(dev) > 2.5 * th.fault_ms
+        slots.append(SlotResult(k, p, r, c.time, None if np.isnan(exp_t[k]) else float(exp_t[k]),
+                                dev, grid_dev, gap_dev, gap, c.level_db, e_lvl, fault, hint, uncertain, c.clipped))
+
+    summaries: list[SchnalzerSummary] = []
+    for p in range(1, positions + 1):
+        mine = [s for s in slots if s.position == p]
+        devs = np.array([s.deviation_ms for s in mine if s.deviation_ms is not None])
+        gaps = np.array([s.gap_prev_ms for s in mine if s.gap_prev_ms is not None])
+        lv = np.array([s.level_db for s in mine if s.level_db is not None])
+        st = {
+            "early": sum(s.fault == Fault.EARLY for s in mine),
+            "late": sum(s.fault == Fault.LATE for s in mine),
+            "missing": sum(s.fault == Fault.MISSING for s in mine),
+            "weak": sum(s.fault == Fault.WEAK for s in mine),
+            "mean_dev": float(devs.mean()) if len(devs) else 0.0,
+            "sd_dev": float(devs.std()) if len(devs) else 0.0,
+            "level_gap": float(np.median(lv) - level_exp[p - 1]) if len(lv) else np.nan,
+        }
+        summaries.append(SchnalzerSummary(
+            position=p, cracks=len(mine) - st["missing"], missing=st["missing"], weak=st["weak"],
+            early=st["early"], late=st["late"], mean_deviation_ms=st["mean_dev"], sd_deviation_ms=st["sd_dev"],
+            mean_gap_ms=float(gaps.mean()) if len(gaps) else float("nan"),
+            median_level_db=float(np.median(lv)) if len(lv) else float("nan"),
+            expected_level_db=float(level_exp[p - 1]), recommendation=_recommend(p, st, th),
+        ))
+
+    all_gaps = np.array([s.gap_prev_ms for s in slots if s.gap_prev_ms is not None])
+    all_dev = np.array([s.deviation_ms for s in slots if s.deviation_ms is not None])
+    gap_sd = float(all_gaps.std()) if len(all_gaps) else float("nan")
+    within = float((np.abs(all_dev) < th.hint_ms).mean() * 100) if len(all_dev) else 0.0
+    notes: list[str] = []
+    n_unc = sum(s.uncertain for s in slots)
+    if n_unc:
+        notes.append(f"{n_unc} Zuordnungen unsicher (z. B. Doppelknaller oder große Abweichung). Bitte in der Wellenform prüfen.")
+    extras = [cracks[i] for i in alignment.extras if not cracks[i].echo_suspect]
+    echoes = sum(cracks[i].echo_suspect for i in alignment.extras)
+    if extras:
+        notes.append(f"{len(extras)} zusätzliche Ereignisse keinem Schnalzer zugeordnet (Nachhall, Doppelknaller oder Störgeräusch).")
+    n_clip = sum(s.clipped for s in slots)
+    if n_clip:
+        notes.append(f"{n_clip} Knaller übersteuert. Aufnahmepegel senken oder Mikrofon weiter weg stellen; Pegelwerte dieser Knaller sind zu niedrig gemessen.")
+    present = [cracks[i] for i in alignment.slots if i is not None]
+    return TakeResult(
+        start=present[0].time if present else 0.0,
+        end=present[-1].time if present else 0.0,
+        interval_ms=alignment.interval * 1000,
+        slots=slots, schnalzer=summaries,
+        extras=extras, echoes=echoes,
+        gap_sd_ms=gap_sd, within_hint_pct=within, rating=_rating(gap_sd, within), notes=notes,
+    )
