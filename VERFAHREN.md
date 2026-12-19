@@ -1,0 +1,71 @@
+# Analyseverfahren
+
+## 1. Knaller erkennen (`analysis/onsets.py`)
+
+1. Hochpass 1 kHz (Wind, Stimmen, Brummen weg).
+2. Hüllkurve in 0,5-ms-Schritten.
+3. Kandidat, wenn die Hüllkurve mindestens 12 dB über den Pegel 1,5–6 ms davor
+   springt. Ein Knall steigt in unter 1 ms an, Nachschwinger innerhalb eines Knalls nicht.
+4. Sperrzeit 15 ms: innerhalb davon zählt nur die lautere Spitze.
+5. **Nachhall/Reflexion:** Ein Kandidat bis 65 ms nach einem Knall, der mindestens
+   9 dB leiser ist, wird als Nachhall markiert. Er wird nur im Notfall einem Platz zugeordnet.
+6. **Doppelknaller:** Zwei echte Knaller näher als 45 ms werden als unsicher markiert.
+7. Pegel: RMS der ersten 10 ms in dBFS. Übersteuerung wird markiert.
+
+## 2. Durchgänge (`analysis/takes.py`)
+
+Pause ≥ 1,5 s trennt Durchgänge. Blöcke mit weniger als 30 Knallern werden ignoriert.
+
+## 3. Zuordnung zu Schnalzer und Runde (`analysis/alignment.py`)
+
+Die Pass ist ein Raster aus 99 Plätzen. Eine dynamische Programmierung sucht die
+Zuordnung mit den geringsten Kosten für: Abweichung vom Soll-Abstand, leere Plätze
+(fehlender Knaller) und übrige Kandidaten (Nachhall, Störung). Ein einzelner fehlender
+oder doppelter Knaller verschiebt damit die Nummerierung nicht.
+
+Fehlt der erste oder letzte Knaller, entscheidet der Lautstärkeverlauf (Nr. 1 leise,
+Nr. 9 laut), wo die Pass beginnt. Das wird im Ergebnis vermerkt.
+
+## 4. Schuldfrage (`evaluation/rules.py`)
+
+Je Knaller zwei Werte:
+
+* **Abstandsfehler** = Abstand zum Vordermann − Soll-Abstand (das hört man im Rad)
+* **Rasterfehler** = Abweichung von der Sollzeit (Gerade durch eine Runde davor und danach)
+
+Ein Knaller bekommt nur dann einen eigenen Fehler, wenn beide in dieselbe Richtung
+zeigen. So wird bei einem einzelnen zu frühen Knaller nicht der Hintermann
+beschuldigt, und bei einem Temposprung nur der Verursacher, nicht alle, die ihm
+sauber folgen.
+
+## 5. Schwellen (vorläufig)
+
+| Abweichung | Bewertung |
+|---|---|
+| < 15 ms | in Ordnung |
+| 15–25 ms | Hinweis |
+| ≥ 25 ms | Fehler (zu früh / zu spät) |
+| ≥ 8 dB unter dem für die Position erwarteten Pegel | zu leise (Tonfehler) |
+
+## 6. Kalibrierung an den Rupertigau-Aufnahmen 2026
+
+Jede Wettbewerbsaufnahme enthält zwei Durchgänge.
+
+| Pass | Platz | zugeordnet D1/D2 | Streuung Abstände D1/D2 | Taktfehler D1/D2 | Einschätzung |
+|---|---|---|---|---|---|
+| Ainring VI | 1. | 99 / 99 | 17,1 / 12,1 ms | 6 / 3 | Sieger-Niveau |
+| Ainring I | 2. | 98 / 99 | 15,3 / 17,1 ms | 6 / 7 | Sieger-Niveau |
+| Ainring V | 3. | 98 / 99 | 20,8 / 19,2 ms | 16 / 11 | Spitzenfeld |
+| Ainring III | 20. | 96 / 99 | 22,5 / 21,5 ms | 15 / 17 | Platz-20-Niveau |
+| Bergheim I | 30. | 99 / 99 | 21,1 / 18,9 ms | 15 / 10 | Platz 20 / Spitzenfeld |
+| Anthering IV | Training | 97 / 98 | 29,5 / 31,8 ms | 27 / 28 | zu unruhig |
+
+Einstufung nach Streuung: ≤ 17,5 ms Sieger-Niveau, ≤ 21 ms Spitzenfeld, ≤ 23 ms
+Platz-20-Niveau, darüber zu unruhig. Die Preisrichter bewerten mehr als den Takt;
+das ist nur ein Richtwert (Bergheim I liegt im Takt besser als sein 30. Platz).
+
+## Bekannte Grenzen
+
+* Zwei Knaller näher als ~15 ms verschmelzen zu einem.
+* Pegel hängen stark vom Mikrofonstandort ab; Übersteuerung verfälscht sie.
+* MP3 und automatische Pegelregelung von Handys verfälschen Pegel.
