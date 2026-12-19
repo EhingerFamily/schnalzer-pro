@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.venv/
+# Aufnahmen gehören nicht ins (öffentliche) Repository
+*.mp3
+*.wav
+*.flac
+*.ogg
+*.m4a
+recordings/
