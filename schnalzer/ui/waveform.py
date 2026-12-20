@@ -1,0 +1,165 @@
+"""Wellenform mit nummerierten Knaller-Markern, Rundenbändern und Zoom."""
+
+from __future__ import annotations
+
+import numpy as np
+import pyqtgraph as pg
+from PySide6 import QtCore, QtGui
+
+from ..evaluation.rules import Fault, TakeResult
+from .style import slot_color
+
+pg.setConfigOptions(antialias=False, background="w", foreground="#24292f")
+
+
+class WaveformView(pg.PlotWidget):
+    """Zeigt die Aufnahme. Ein Klick auf einen Marker meldet den Platz (0..98)."""
+
+    slotClicked = QtCore.Signal(int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMenuEnabled(False)
+        self.showGrid(x=True, y=False, alpha=0.15)
+        self.setLabel("bottom", "Zeit", units="s")
+        self.getAxis("left").setStyle(showValues=False)
+        self.setMouseEnabled(x=True, y=False)
+        self.getViewBox().setLimits(yMin=-1.3, yMax=1.3)
+        self.setYRange(-1.15, 1.15, padding=0)
+        self._curve = self.plot([], [], pen=pg.mkPen("#57606a", width=1))
+        self._curve.setDownsampling(auto=True, method="peak")
+        self._curve.setClipToView(True)
+        self._items: list = []
+        self._labels: list[pg.TextItem] = []
+        self._take: TakeResult | None = None
+        self._slot_times = np.array([])
+        self._highlight = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen("#24292f", width=3))
+        self._highlight.setZValue(20)
+        self._highlight.hide()
+        self.addItem(self._highlight)
+        self.scene().sigMouseClicked.connect(self._on_click)
+        self.getViewBox().sigXRangeChanged.connect(self._update_label_visibility)
+        self._duration = 0.0
+
+    # Daten ----------------------------------------------------------------
+    def set_audio(self, x: np.ndarray, sr: int) -> None:
+        peak = float(np.max(np.abs(x))) if len(x) else 1.0
+        y = x / (peak or 1.0)
+        t = np.arange(len(y), dtype=np.float64) / sr
+        self._curve.setData(t, y)
+        self._duration = len(y) / sr
+        self.getViewBox().setLimits(xMin=-0.5, xMax=self._duration + 0.5)
+        self.setXRange(0, self._duration, padding=0.01)
+
+    def clear_take(self) -> None:
+        for it in self._items + self._labels:
+            self.removeItem(it)
+        self._items, self._labels = [], []
+        self._take = None
+        self._slot_times = np.array([])
+        self._highlight.hide()
+
+    def set_take(self, take: TakeResult | None) -> None:
+        self.clear_take()
+        if take is None:
+            return
+        self._take = take
+        times = []
+        # Rundenbänder abwechselnd hinterlegt
+        for r in range(1, 12):
+            row = [s for s in take.slots if s.round == r]
+            starts = [s.time if s.time is not None else s.expected_time for s in row]
+            starts = [v for v in starts if v is not None]
+            if not starts:
+                continue
+            nxt = [s for s in take.slots if s.round == r + 1]
+            nxt_t = [s.time if s.time is not None else s.expected_time for s in nxt]
+            nxt_t = [v for v in nxt_t if v is not None]
+            t0 = min(starts) - take.interval_ms / 2000
+            t1 = (min(nxt_t) if nxt_t else max(starts)) - take.interval_ms / 2000
+            if r == 11:
+                t1 = max(starts) + take.interval_ms / 2000
+            if r % 2 == 1:
+                band = pg.LinearRegionItem((t0, t1), movable=False, brush=pg.mkBrush(9, 105, 218, 18), pen=pg.mkPen(None))
+                band.setZValue(-10)
+                self.addItem(band)
+                self._items.append(band)
+            lbl = pg.TextItem(f"R{r}", color="#57606a", anchor=(0, 1))
+            lbl.setPos(t0, -1.12)
+            self.addItem(lbl)
+            self._labels.append(lbl)
+
+        for s in take.slots:
+            t = s.time if s.time is not None else s.expected_time
+            times.append(np.nan if t is None else t)
+            if t is None:
+                continue
+            color = slot_color(s)
+            style = QtCore.Qt.DashLine if s.fault == Fault.MISSING else QtCore.Qt.SolidLine
+            line = pg.InfiniteLine(pos=t, angle=90, movable=False, pen=pg.mkPen(color, width=1.5, style=style))
+            line.setZValue(5)
+            self.addItem(line)
+            self._items.append(line)
+            text = f"{s.position}?" if s.uncertain else str(s.position)
+            lbl = pg.TextItem(text, color=color, anchor=(0.5, 0), fill=pg.mkBrush(255, 255, 255, 200))
+            f = QtGui.QFont()
+            f.setBold(s.fault != Fault.OK)
+            lbl.setFont(f)
+            lbl.setPos(t, 1.12)
+            lbl.setZValue(10)
+            self.addItem(lbl)
+            self._labels.append(lbl)
+        for c in take.extras:
+            line = pg.InfiniteLine(pos=c.time, angle=90, movable=False, pen=pg.mkPen("#afb8c1", width=1, style=QtCore.Qt.DotLine))
+            self.addItem(line)
+            self._items.append(line)
+        self._slot_times = np.array(times, dtype=float)
+        self.zoom_to(take.start - 0.3, take.end + 0.3)
+
+    # Navigation -----------------------------------------------------------
+    def zoom_to(self, t0: float, t1: float) -> None:
+        self.setXRange(t0, t1, padding=0)
+        self._update_label_visibility()
+
+    def zoom_all(self) -> None:
+        self.setXRange(0, max(self._duration, 1.0), padding=0.01)
+
+    def zoom_take(self) -> None:
+        if self._take:
+            self.zoom_to(self._take.start - 0.3, self._take.end + 0.3)
+
+    def show_slot(self, k: int, context_slots: int = 9) -> None:
+        if self._take is None or k >= len(self._slot_times) or np.isnan(self._slot_times[k]):
+            return
+        t = self._slot_times[k]
+        half = context_slots * self._take.interval_ms / 1000
+        (x0, x1), _ = self.viewRange()
+        if not (x0 < t < x1) or (x1 - x0) > 4 * half:
+            self.zoom_to(t - half, t + half)
+        self._highlight.setPos(t)
+        self._highlight.show()
+
+    def _update_label_visibility(self, *args) -> None:
+        # Bei sehr weitem Herauszoomen würden sich die Nummern überlappen
+        (x0, x1), _ = self.viewRange()
+        width_px = max(self.width(), 1)
+        interval = self._take.interval_ms / 1000 if self._take else 0.09
+        dense = (x1 - x0) / width_px * 14 > interval
+        for lbl in self._labels:
+            lbl.setVisible(not dense or lbl.textItem.toPlainText().startswith("R"))
+
+    def _on_click(self, ev) -> None:
+        if self._take is None or not len(self._slot_times):
+            return
+        vb = self.getViewBox()
+        if not vb.sceneBoundingRect().contains(ev.scenePos()):
+            return
+        x = vb.mapSceneToView(ev.scenePos()).x()
+        d = np.abs(self._slot_times - x)
+        if np.all(np.isnan(d)):
+            return
+        k = int(np.nanargmin(d))
+        (x0, x1), _ = self.viewRange()
+        tol = max((x1 - x0) / max(self.width(), 1) * 8, 0.004)
+        if d[k] <= tol:
+            self.slotClicked.emit(k)
