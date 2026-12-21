@@ -7,7 +7,18 @@ und zeigt, wer zu früh, zu spät oder zu leise war, mit einem konkreten Hinweis
 Stand: **Phase 1** – Windows-Oberfläche mit Wellenform, Raster, Einzelanalyse und
 Trainingsverlauf. Mikrofonaufnahme, Abspielen und manuelle Korrektur folgen in Phase 2.
 
-## Einrichtung auf deinem Windows-PC
+## Fertiges Programm für Windows (ohne Python)
+
+Bei jeder Änderung baut GitHub automatisch eine Programmdatei. Unter
+[Releases](https://github.com/EhingerFamily/schnalzer-pro/releases) die neueste
+„Schnalzer Pro – Vorschau“ öffnen, `SchnalzerPro-Windows.zip` herunterladen, entpacken
+und im Ordner `SchnalzerPro` auf `SchnalzerPro.exe` doppelklicken.
+
+Windows zeigt beim ersten Start eventuell „Der Computer wurde durch Windows geschützt“,
+weil die Datei nicht signiert ist: auf **Weitere Informationen** und dann **Trotzdem
+ausführen** klicken.
+
+## Einrichtung mit Python (für Entwicklung)
 
 1. Python 3.12 von [python.org](https://www.python.org/downloads/windows/) installieren.
    Im Installer **„Add python.exe to PATH“** anhaken.

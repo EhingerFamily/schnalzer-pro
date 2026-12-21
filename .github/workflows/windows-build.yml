@@ -1,0 +1,70 @@
+name: Windows-Programm bauen
+
+on:
+  push:
+    branches: [main, phase-1-oberflaeche]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Abhängigkeiten installieren
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install .[dev] pyinstaller
+
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q
+
+      - name: Programmdatei bauen
+        run: >
+          pyinstaller --noconfirm --clean --windowed --name SchnalzerPro
+          --collect-data pyqtgraph
+          --collect-all _soundfile_data
+          --collect-submodules schnalzer
+          packaging/schnalzer_pro.py
+
+      - name: Startprobe der Programmdatei
+        env:
+          QT_QPA_PLATFORM: offscreen
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist/SchnalzerPro/SchnalzerPro.exe -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Startprobe fehlgeschlagen: $($p.ExitCode)" }
+          "Startprobe erfolgreich"
+
+      - name: ZIP erstellen
+        shell: pwsh
+        run: Compress-Archive -Path dist/SchnalzerPro -DestinationPath SchnalzerPro-Windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SchnalzerPro-Windows
+          path: SchnalzerPro-Windows.zip
+
+      - name: Download-Seite aktualisieren (Vorschau-Version)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = "vorschau-${{ github.ref_name }}"
+          $notes = "Automatisch gebaut aus ${{ github.ref_name }} (${{ github.sha }}). ZIP herunterladen, entpacken, SchnalzerPro.exe starten."
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --prerelease --target ${{ github.sha }} --title "Schnalzer Pro – Vorschau (${{ github.ref_name }})" --notes $notes
+          } else {
+            gh release edit $tag --notes $notes
+          }
+          gh release upload $tag SchnalzerPro-Windows.zip --clobber
