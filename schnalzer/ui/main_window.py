@@ -500,9 +500,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.table.setItem(i, c, it)
         advice = []
         for s in t.schnalzer:
-            ok = s.recommendation.startswith("Passt")
+            ok = s.recommendation.endswith("Weiter so.")
             color = COLORS["ok"] if ok else "#24292f"
             advice.append(f"<p style='margin:2px 0; color:{color}'><b>{schnalzer_label(s.position, names)}:</b> {s.recommendation}</p>")
+        if t.transition:
+            advice.append(f"<p style='margin:6px 0 2px 0'><b>Übergang Nr. 9 → Nr. 1:</b> {t.transition}</p>")
         self.advice.setHtml("".join(advice))
         self.notes.setText("\n".join(t.notes))
 

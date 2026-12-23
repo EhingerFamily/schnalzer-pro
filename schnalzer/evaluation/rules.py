@@ -108,6 +108,47 @@ class TakeResult:
     within_hint_pct: float
     rating: str
     notes: list[str] = field(default_factory=list)
+    transition: str | None = None  # Bewertung des Übergangs Nr. 9 -> Nr. 1, nur wenn auffällig
+    transition_dev_ms: list[tuple[int, float]] = field(default_factory=list)  # (Runde, Abweichung) je Übergang
+
+
+def _transition(slots: list["SlotResult"], step: np.ndarray, th: "Thresholds", positions: int) -> tuple[str | None, list[tuple[int, float]]]:
+    """Übergang Nr. 9 -> Nr. 1: Lücke oder zu knapp, keinem einzelnen Schnalzer angelastet.
+
+    Nr. 1 gibt den Takt vor, Nr. 2 bis 9 reihen sich mit ihren Abständen ein. Passt die
+    Rundenzeit von Nr. 1 nicht zu neun Abständen, entsteht am Übergang eine Lücke (Runde
+    zu lang oder Abstände zu eng) oder es wird zu knapp (Runde zu kurz oder Abstände zu weit).
+    """
+    devs: list[tuple[int, float]] = []
+    for s in slots:
+        if s.position == 1 and s.slot > 0 and s.gap_prev_ms is not None and not np.isnan(step[s.slot]):
+            devs.append((s.round, s.gap_prev_ms - step[s.slot] * 1000))
+    if len(devs) < 3:
+        return None, devs
+    d = np.array([v for _, v in devs])
+    gaps = [r for r, v in devs if v >= th.fault_ms]
+    tight = [r for r, v in devs if v <= -th.fault_ms]
+    mean = float(d.mean())
+    if not gaps and not tight and abs(mean) < th.hint_ms:
+        return None, devs
+    parts = []
+    if gaps:
+        parts.append(f"{len(gaps)}× Lücke (Runde {', '.join(map(str, gaps))})")
+    if tight:
+        parts.append(f"{len(tight)}× zu knapp (Runde {', '.join(map(str, tight))})")
+    text = (", ".join(parts) + ". ") if parts else ""
+    if mean >= th.hint_ms:
+        text += (f"Im Schnitt {mean:.0f} ms zu lang. Die Runde von Nr. 1 ist länger als neun Abstände: "
+                 "entweder das Tempo insgesamt etwas anziehen oder die Abstände zwischen den Schnalzern etwas weiter machen.")
+    elif mean <= -th.hint_ms:
+        text += (f"Im Schnitt {abs(mean):.0f} ms zu knapp. Die Runde von Nr. 1 ist kürzer als neun Abstände: "
+                 "entweder das Tempo insgesamt etwas ruhiger nehmen oder die Abstände zwischen den Schnalzern enger machen.")
+    else:
+        nine = {s.round: s for s in slots if s.position == positions}
+        late9 = [r for r in gaps + tight if (n := nine.get(r - 1)) is not None and n.fault in (Fault.EARLY, Fault.LATE)]
+        text += "Im Schnitt passt der Übergang, es sind einzelne Runden"
+        text += (", meist weil Nr. 9 davor schon daneben lag." if late9 else ". Auf einen gleichmäßigen Anschluss von Nr. 9 an Nr. 1 achten.")
+    return text, devs
 
 
 def _expected_times(times: np.ndarray, window: int) -> tuple[np.ndarray, np.ndarray]:
@@ -326,6 +367,7 @@ def evaluate_take(
     if n_clip:
         notes.append(f"{n_clip} Knaller übersteuert. Aufnahmepegel senken oder Mikrofon weiter weg stellen; Pegelwerte dieser Knaller sind zu niedrig gemessen.")
     present = [cracks[i] for i in alignment.slots if i is not None]
+    trans, trans_devs = _transition(slots, step, th, positions)
     return TakeResult(
         start=present[0].time if present else 0.0,
         end=present[-1].time if present else 0.0,
@@ -333,4 +375,5 @@ def evaluate_take(
         slots=slots, schnalzer=summaries,
         extras=extras, echoes=echoes,
         gap_sd_ms=gap_sd, within_hint_pct=within, rating=_rating(gap_sd, within), notes=notes,
+        transition=trans, transition_dev_ms=trans_devs,
     )

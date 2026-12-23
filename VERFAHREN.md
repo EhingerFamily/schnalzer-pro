@@ -102,3 +102,11 @@ python tools/punktemodell_lernen.py kennzahlen.csv ordner/ergebnisse.csv
 * Zwei Knaller näher als ~15 ms verschmelzen zu einem.
 * Pegel hängen stark vom Mikrofonstandort ab; Übersteuerung verfälscht sie.
 * MP3 und automatische Pegelregelung von Handys verfälschen Pegel.
+
+## Nr. 1 als Taktgeber und Übergang Nr. 9 → Nr. 1
+
+Nr. 1 hat keinen Vordermann. Sein erster Knall ist der Startpunkt und wird nie als zu früh oder zu spät gewertet. Ab Runde 2 wird Nr. 1 nur an seinem eigenen Takt gemessen: am Abstand zu seinem Knall der Runde davor und an einer Geraden durch seine eigenen Knaller der Nachbarrunden (±3 Runden). Es gilt dieselbe Schuldregel wie für die anderen.
+
+Der Übergang von Nr. 9 auf Nr. 1 wird keinem Schnalzer angelastet, sondern in einer eigenen Zeile bewertet, und zwar nur, wenn er auffällt (mindestens ein Übergang mit Lücke oder zu knapp ab 25 ms oder im Schnitt mehr als 15 ms daneben). Ist der Übergang im Schnitt zu lang, ist die Runde von Nr. 1 länger als neun Abstände: Entweder ist das Tempo insgesamt zu ruhig oder die Abstände zwischen den Schnalzern sind zu eng. Ist er im Schnitt zu knapp, gilt das Umgekehrte. Fallen nur einzelne Runden auf, prüft das Programm, ob Nr. 9 davor schon daneben lag.
+
+Ein sehr leiser erster Knall (mehr als 16 dB unter dem erwarteten Pegel) wird als unsicher markiert, weil es ein schwacher Startknall oder ein Geräusch vor dem Start sein kann.

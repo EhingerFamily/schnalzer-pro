@@ -147,3 +147,13 @@ def test_nr1_nicht_schuld_wenn_nr9_davor_zu_spaet():
     t = res.takes[0]
     assert slot(t, 26).fault == Fault.LATE
     assert slot(t, 27).fault == Fault.OK
+
+
+def test_uebergang_9_auf_1_wird_eigen_bewertet():
+    assert run()[0].takes[0].transition is None
+    # Jede Runde beginnt 35 ms später: Lücke zwischen Nr. 9 und Nr. 1, Abstände sonst sauber
+    res, _ = run(offsets_ms={k: (k // 9) * 35.0 for k in range(99)})
+    t = res.takes[0]
+    assert t.transition and "Lücke" in t.transition and "Tempo" in t.transition
+    # Die Lücke wird keinem Schnalzer angelastet
+    assert all(s.fault not in (Fault.EARLY, Fault.LATE) for s in t.slots if s.position in (1, 9))
