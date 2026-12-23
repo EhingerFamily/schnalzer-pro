@@ -11,8 +11,10 @@ Trainingsverlauf. Mikrofonaufnahme, Abspielen und manuelle Korrektur folgen in P
 
 Bei jeder Änderung baut GitHub automatisch eine Programmdatei. Unter
 [Releases](https://github.com/EhingerFamily/schnalzer-pro/releases) die neueste
-„Schnalzer Pro – Vorschau“ öffnen, `SchnalzerPro-Windows.zip` herunterladen, entpacken
-und im Ordner `SchnalzerPro` auf `SchnalzerPro.exe` doppelklicken.
+„Schnalzer Pro – Vorschau“ öffnen, `SchnalzerPro.exe` herunterladen und doppelklicken.
+Es ist eine einzige Datei, sie kann überall liegen (z. B. auf dem Desktop). Beim Start
+erscheint sofort ein blaues Startbild; der erste Start kann bis zu einer Minute dauern.
+Ein Startprotokoll liegt in `%LOCALAPPDATA%\SchnalzerPro\start.log`.
 
 Windows zeigt beim ersten Start eventuell „Der Computer wurde durch Windows geschützt“,
 weil die Datei nicht signiert ist: auf **Weitere Informationen** und dann **Trotzdem
