@@ -4,8 +4,40 @@ Trainingsanalyse für das Aperschnalzen. Die Software erkennt in einer Aufnahme 
 einzelnen Peitschenknaller, ordnet sie den neun Schnalzern und den elf Runden zu
 und zeigt, wer zu früh, zu spät oder zu leise war, mit einem konkreten Hinweis.
 
-Stand: **Phase 0** – Analysekern mit Kommandozeile und Tests. Die Windows-Oberfläche
-folgt in Phase 1.
+Stand: **Phase 1** – Windows-Oberfläche mit Wellenform, Raster, Einzelanalyse und
+Trainingsverlauf. Mikrofonaufnahme, Abspielen und manuelle Korrektur folgen in Phase 2.
+
+## Fertiges Programm für Windows (ohne Python)
+
+Bei jeder Änderung baut GitHub automatisch eine Programmdatei. Unter
+[Releases](https://github.com/EhingerFamily/schnalzer-pro/releases) die neueste
+„Schnalzer Pro – Vorschau“ öffnen, `SchnalzerPro.exe` herunterladen und doppelklicken.
+Es ist eine einzige Datei, sie kann überall liegen (z. B. auf dem Desktop). Beim Start
+erscheint sofort ein blaues Startbild; der erste Start kann bis zu einer Minute dauern.
+Ein Startprotokoll liegt in `%LOCALAPPDATA%\SchnalzerPro\start.log`.
+
+Windows zeigt beim ersten Start eventuell „Der Computer wurde durch Windows geschützt“,
+weil die Datei nicht signiert ist: auf **Weitere Informationen** und dann **Trotzdem
+ausführen** klicken.
+
+## Einrichtung mit Python (für Entwicklung)
+
+1. Python 3.12 von [python.org](https://www.python.org/downloads/windows/) installieren.
+   Im Installer **„Add python.exe to PATH“** anhaken.
+2. PowerShell öffnen und eingeben:
+
+```powershell
+cd C:\Projekte
+git clone https://github.com/EhingerFamily/schnalzer-pro.git
+cd schnalzer-pro
+python -m venv .venv
+.venv\Scripts\activate
+pip install -e .
+schnalzer-pro
+```
+
+Später reicht: `cd C:\Projekte\schnalzer-pro`, `.venv\Scripts\activate`, `schnalzer-pro`.
+Eine fertige Programmdatei (.exe) ohne Python-Installation ist für eine spätere Phase geplant.
 
 ## Installation (Entwicklung)
 
@@ -17,7 +49,31 @@ python -m venv .venv
 pip install -e .[dev]
 ```
 
-## Aufnahme auswerten
+## Programm starten (Oberfläche)
+
+```
+schnalzer-pro                      # oder: python -m schnalzer.ui
+schnalzer-pro aufnahme.mp3         # öffnet die Datei gleich beim Start
+```
+
+* **Aufnahme öffnen** (Strg+O): WAV, MP3, FLAC oder OGG. Die Auswertung läuft im
+  Hintergrund und wird automatisch im Trainingsverlauf der gewählten Pass gespeichert.
+* **Pass / Schnalzer benennen / Neue Pass**: Namen der neun Positionen pflegen. Sie
+  erscheinen in Raster, Tabelle und Empfehlungen.
+* **Durchgang**: bei Wettbewerbsaufnahmen zwischen Durchgang 1 und 2 wechseln.
+* **Wellenform**: jeder Knaller ist markiert und mit 1–9 nummeriert, Runden sind
+  abwechselnd hinterlegt (R1–R11). Farbe = Bewertung (grün ok, gelb knapp, blau zu früh,
+  rot zu spät, violett zu leise, grau gestrichelt fehlt, `?` unsicher). Mausrad zoomt,
+  Ziehen verschiebt, Klick auf einen Marker zeigt die Details.
+* **Raster** 11 Runden × 9 Schnalzer: Klick auf ein Feld springt in der Wellenform dorthin.
+* **Einzelanalyse**: je Schnalzer Knaller, Pegel (Ist/Soll), Abstand zum Vordermann,
+  Abweichung, Streuung, Fehlerzahlen, darunter „Was muss besser werden?“.
+* **Trainingsverlauf** (links): Doppelklick öffnet ein früheres Training erneut.
+
+Die Daten liegen lokal in `%APPDATA%\SchnalzerPro\schnalzer.db`. Audiodateien werden
+nicht kopiert, nur ihr Pfad wird gespeichert.
+
+## Aufnahme auswerten (Kommandozeile)
 
 ```
 python -m schnalzer analyse pfad\zur\aufnahme.mp3
@@ -47,6 +103,8 @@ Aufnahmen gehören nicht ins Repository (`.gitignore` schließt Audiodateien aus
 | `schnalzer/audio` | Audiodateien laden (später: Aufnahme, Wiedergabe) |
 | `schnalzer/analysis` | Knaller erkennen, Nachhall aussortieren, Durchgänge trennen, Zuordnung 9 × 11 |
 | `schnalzer/evaluation` | Sollzeiten, Fehlerregeln, Empfehlungen, Einschätzung |
+| `schnalzer/storage` | SQLite: Passen, Schnalzer-Namen, Trainings, Ergebnisse |
+| `schnalzer/ui` | Windows-Oberfläche (PySide6, PyQtGraph) |
 | `schnalzer/pipeline.py` | Gesamtablauf Datei → Ergebnis |
 | `schnalzer/cli.py` | Kommandozeile |
 
