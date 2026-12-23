@@ -135,3 +135,82 @@ def test_punkteschaetzung_wird_angezeigt(app):
     assert "von 200 Punkten" in w.summary.text()
     assert "Alle 2 Durchgänge zusammen" in w.summary.text()
     w.close()
+
+
+def test_player_stops_at_end_without_state_signal(app):
+    """Das Ende wird über state() erkannt, ohne stateChanged (in der .exe nicht nutzbar)."""
+    from PySide6 import QtCore, QtMultimedia
+
+    from schnalzer.audio.qt_audio import Player
+
+    class FakeSink:
+        def __init__(self):
+            self.state_value = QtMultimedia.QAudio.State.ActiveState
+            self.stopped = False
+
+        def processedUSecs(self):
+            return 500_000
+
+        def state(self):
+            return self.state_value
+
+        def stop(self):
+            self.stopped = True
+
+        def deleteLater(self):
+            pass
+
+    p = Player()
+    sink = FakeSink()
+    buf = QtCore.QBuffer()
+    buf.setData(QtCore.QByteArray(b"\0" * 8))
+    buf.open(QtCore.QIODevice.ReadOnly)
+    p._sink, p._buffer, p._end_s, p._speed, p._duration_s = sink, buf, 10.0, 1.0, 10.0
+    import time
+
+    p._t_started = time.monotonic()
+    p._tick()
+    assert p.is_playing()  # Daten noch nicht gelesen
+    buf.readAll()
+    p._tick()
+    assert p.is_playing()  # Ausgabe läuft noch
+    sink.state_value = QtMultimedia.QAudio.State.IdleState
+    p._tick()
+    assert not p.is_playing() and sink.stopped
+
+
+def test_player_stops_when_driver_never_goes_idle(app):
+    import time
+
+    from PySide6 import QtCore, QtMultimedia
+
+    from schnalzer.audio.qt_audio import Player
+
+    class FakeSink:
+        stopped = False
+
+        def processedUSecs(self):
+            return 0
+
+        def state(self):
+            return QtMultimedia.QAudio.State.ActiveState
+
+        def stop(self):
+            self.stopped = True
+
+        def deleteLater(self):
+            pass
+
+    p = Player()
+    sink = FakeSink()
+    buf = QtCore.QBuffer()
+    buf.setData(QtCore.QByteArray(b"\0" * 8))
+    buf.open(QtCore.QIODevice.ReadOnly)
+    buf.readAll()
+    p._sink, p._buffer, p._end_s, p._speed, p._duration_s = sink, buf, 10.0, 1.0, 0.5
+    p._t_started = time.monotonic()
+    p._tick()
+    assert p.is_playing()
+    p._t_started = time.monotonic() - 2.0
+    p._tick()
+    assert not p.is_playing() and sink.stopped
