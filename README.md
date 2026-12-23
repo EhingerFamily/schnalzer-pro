@@ -4,8 +4,9 @@ Trainingsanalyse für das Aperschnalzen. Die Software erkennt in einer Aufnahme 
 einzelnen Peitschenknaller, ordnet sie den neun Schnalzern und den elf Runden zu
 und zeigt, wer zu früh, zu spät oder zu leise war, mit einem konkreten Hinweis.
 
-Stand: **Phase 1** – Windows-Oberfläche mit Wellenform, Raster, Einzelanalyse und
-Trainingsverlauf. Mikrofonaufnahme, Abspielen und manuelle Korrektur folgen in Phase 2.
+Stand: **Phase 2** – Aufnehmen im Programm, Abspielen (auch verlangsamt), lange
+Trainingsaufnahmen mit mehreren Durchgängen werden automatisch zerlegt und lassen sich
+von Hand korrigieren.
 
 ## Fertiges Programm für Windows (ohne Python)
 
@@ -56,6 +57,15 @@ schnalzer-pro                      # oder: python -m schnalzer.ui
 schnalzer-pro aufnahme.mp3         # öffnet die Datei gleich beim Start
 ```
 
+* **● Aufnehmen** (Strg+R): Mikrofon wählen, Pegel beobachten (unter −3 dB bleiben),
+  starten, die ganze Probe durchlaufen lassen, beenden. Die Aufnahme wird als WAV in
+  `Dokumente\SchnalzerPro\Aufnahmen` gespeichert und sofort ausgewertet.
+* **▶ Abspielen** (Leertaste): spielt den sichtbaren Ausschnitt. **Tempo** Original,
+  75 %, 50 % oder 25 %: Jeder Knaller klingt original, nur die Abstände werden gedehnt.
+* **Durchgänge anpassen**: Das Programm findet Vorlauf, Durchgänge und Pausen selbst.
+  Stimmt etwas nicht, die orangen Bereiche verschieben oder in der Breite ziehen,
+  „+ Durchgang“ / „– Markierten entfernen“, dann „Übernehmen und neu auswerten“.
+* **Durchgang als WAV speichern**: schneidet den gewählten Durchgang als eigene Datei aus.
 * **Aufnahme öffnen** (Strg+O): WAV, MP3, FLAC oder OGG. Die Auswertung läuft im
   Hintergrund und wird automatisch im Trainingsverlauf der gewählten Pass gespeichert.
 * **Pass / Schnalzer benennen / Neue Pass**: Namen der neun Positionen pflegen. Sie

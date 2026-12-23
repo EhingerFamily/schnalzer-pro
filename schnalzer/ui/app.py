@@ -138,6 +138,13 @@ def main(argv: list[str] | None = None) -> int:
         _excepthook(*sys.exc_info())
         return 1
     log(f"Hauptfenster erzeugt, Datenbank: {win.db.path}")
+    try:
+        from PySide6 import QtMultimedia
+
+        log("Mikrofone: " + ", ".join(d.description() for d in QtMultimedia.QMediaDevices.audioInputs()))
+        log("Lautsprecher: " + ", ".join(d.description() for d in QtMultimedia.QMediaDevices.audioOutputs()))
+    except Exception as e:  # noqa: BLE001
+        log(f"Audiogeräte nicht abfragbar: {e}")
     win.show()
     if splash:
         splash.finish(win)

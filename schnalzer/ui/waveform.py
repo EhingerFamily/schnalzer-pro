@@ -37,6 +37,12 @@ class WaveformView(pg.PlotWidget):
         self._highlight.setZValue(20)
         self._highlight.hide()
         self.addItem(self._highlight)
+        self._playhead = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen("#fb8500", width=2))
+        self._playhead.setZValue(30)
+        self._playhead.hide()
+        self.addItem(self._playhead)
+        self._regions: list[pg.LinearRegionItem] = []
+        self._selected_region: pg.LinearRegionItem | None = None
         self.scene().sigMouseClicked.connect(self._on_click)
         self.getViewBox().sigXRangeChanged.connect(self._update_label_visibility)
         self._duration = 0.0
@@ -116,6 +122,78 @@ class WaveformView(pg.PlotWidget):
         self._slot_times = np.array(times, dtype=float)
         self.zoom_to(take.start - 0.3, take.end + 0.3)
 
+    # Abspielen ------------------------------------------------------------
+    def set_playhead(self, t: float | None) -> None:
+        if t is None:
+            self._playhead.hide()
+            return
+        self._playhead.setPos(t)
+        self._playhead.show()
+        (x0, x1), _ = self.viewRange()
+        if t > x1:  # mitlaufen
+            w = x1 - x0
+            self.setXRange(t - 0.1 * w, t + 0.9 * w, padding=0)
+
+    def visible_range(self) -> tuple[float, float]:
+        (x0, x1), _ = self.viewRange()
+        return max(0.0, x0), min(self._duration, x1)
+
+    # Durchgänge von Hand anpassen ----------------------------------------
+    REGION_BRUSH = (251, 133, 0, 45)
+    SELECTED_BRUSH = (251, 133, 0, 110)
+
+    def _set_markers_visible(self, on: bool) -> None:
+        for it in self._items + self._labels:
+            it.setVisible(on)
+        if on:
+            self._update_label_visibility()
+
+    def begin_edit(self, ranges: list[tuple[float, float]]) -> None:
+        self.end_edit()
+        self._set_markers_visible(False)  # Marker würden die Bereiche verdecken
+        for a, b in ranges:
+            self.add_region(a, b)
+        self.zoom_all()
+
+    def add_region(self, a: float, b: float) -> None:
+        r = pg.LinearRegionItem((a, b), movable=True, brush=pg.mkBrush(*self.REGION_BRUSH),
+                                pen=pg.mkPen("#fb8500", width=2))
+        r.setZValue(15)
+        r.sigRegionChanged.connect(lambda reg=r: self._select_region(reg))
+        self.addItem(r)
+        self._regions.append(r)
+        self._select_region(r)
+
+    def _select_region(self, r) -> None:
+        self._selected_region = r
+        for reg in self._regions:
+            reg.setBrush(pg.mkBrush(*(self.SELECTED_BRUSH if reg is r else self.REGION_BRUSH)))
+            reg.update()
+
+    def remove_selected_region(self) -> bool:
+        r = self._selected_region
+        if r is None or r not in self._regions:
+            return False
+        self.removeItem(r)
+        self._regions.remove(r)
+        self._selected_region = None
+        if self._regions:
+            self._select_region(self._regions[-1])
+        return True
+
+    def edit_ranges(self) -> list[tuple[float, float]]:
+        return sorted(tuple(float(v) for v in r.getRegion()) for r in self._regions)
+
+    def is_editing(self) -> bool:
+        return bool(self._regions)
+
+    def end_edit(self) -> None:
+        for r in self._regions:
+            self.removeItem(r)
+        self._regions = []
+        self._selected_region = None
+        self._set_markers_visible(True)
+
     # Navigation -----------------------------------------------------------
     def zoom_to(self, t0: float, t1: float) -> None:
         self.setXRange(t0, t1, padding=0)
@@ -144,17 +222,28 @@ class WaveformView(pg.PlotWidget):
         (x0, x1), _ = self.viewRange()
         width_px = max(self.width(), 1)
         interval = self._take.interval_ms / 1000 if self._take else 0.09
-        dense = (x1 - x0) / width_px * 14 > interval
+        if self._regions:  # beim Anpassen der Durchgänge bleiben die Marker ausgeblendet
+            return
+        sec_per_px = (x1 - x0) / width_px
+        dense = sec_per_px * 14 > interval
+        rounds_dense = sec_per_px * 30 > interval * 9
         for lbl in self._labels:
-            lbl.setVisible(not dense or lbl.textItem.toPlainText().startswith("R"))
+            is_round = lbl.textItem.toPlainText().startswith("R")
+            lbl.setVisible(not rounds_dense if is_round else not dense)
 
     def _on_click(self, ev) -> None:
-        if self._take is None or not len(self._slot_times):
-            return
         vb = self.getViewBox()
         if not vb.sceneBoundingRect().contains(ev.scenePos()):
             return
         x = vb.mapSceneToView(ev.scenePos()).x()
+        if self._regions:
+            for r in self._regions:
+                a, b = r.getRegion()
+                if a <= x <= b:
+                    self._select_region(r)
+            return
+        if self._take is None or not len(self._slot_times):
+            return
         d = np.abs(self._slot_times - x)
         if np.all(np.isnan(d)):
             return
