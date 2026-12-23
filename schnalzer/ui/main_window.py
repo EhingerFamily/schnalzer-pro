@@ -12,6 +12,7 @@ import soundfile as sf
 from ..audio.io import load_audio
 from ..audio.qt_audio import Player
 from ..evaluation.rules import Fault, SlotResult, TakeResult
+from ..evaluation.scoring import estimate_score
 from ..pipeline import AnalysisResult, analyze_signal
 from ..storage.db import Database
 from .style import COLORS, LABELS, SYMBOLS, fmt, schnalzer_label, slot_color, slot_key
@@ -433,6 +434,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self._render_take()
 
     # Anzeige --------------------------------------------------------------
+    def _score_html(self, take: TakeResult) -> str:
+        """Zeile mit geschätzten Punkten und Platz (Maßstab: Rupertigau-Preisschnalzen 2026)."""
+        est = estimate_score([take])
+        if est is None:
+            return "<br>Keine Punkteschätzung: zu wenige Knaller für einen vollständigen Durchgang."
+        out = f"<br><b>Geschätzt {est.text()}</b> beim Rupertigau-Preisschnalzen 2026"
+        takes = self.result.takes if self.result else []
+        if len(takes) > 1:
+            total = estimate_score(takes)
+            if total is not None:
+                out += f"<br>Alle {len(takes)} Durchgänge zusammen: {total.text()}"
+                est = total if total.unusual else est
+        if est.unusual:
+            out += "<br><i>Werte außerhalb der Referenzaufnahmen, die Schätzung ist hier besonders unsicher.</i>"
+        return out
+
     def _render_take(self) -> None:
         t = self.take
         names = self.names() if self.pass_box.count() else [""] * 9
@@ -451,6 +468,7 @@ class MainWindow(QtWidgets.QMainWindow):
             f"<span style='font-size:15pt'><b>{t.rating}</b></span> &nbsp; "
             f"Knaller {present}/99 · Soll-Abstand {t.interval_ms:.0f} ms · Streuung {t.gap_sd_ms:.1f} ms · "
             f"{t.within_hint_pct:.0f} % innerhalb ±15 ms · Taktfehler {timing} · Tonfehler {tone}"
+            + self._score_html(t)
         )
         for s in t.slots:
             it = QtWidgets.QTableWidgetItem(("?" if s.uncertain and s.fault == Fault.OK else SYMBOLS[s.fault]))

@@ -124,3 +124,14 @@ def test_aufnahme_speichern(tmp_path):
     assert sr == SR and len(y) == len(x)
     np = pytest.importorskip("numpy")
     assert np.max(np.abs(y - x)) < 1e-5
+
+
+def test_punkteschaetzung_wird_angezeigt(app):
+    from schnalzer.ui.main_window import MainWindow
+
+    w = MainWindow(Database(":memory:"))
+    x, _ = make_pass(takes=2, jitter_ms=12.0)
+    w.show_result("test.wav", x, SR, analyze_signal(x, SR))
+    assert "von 200 Punkten" in w.summary.text()
+    assert "Alle 2 Durchgänge zusammen" in w.summary.text()
+    w.close()

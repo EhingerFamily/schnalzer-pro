@@ -9,6 +9,7 @@ from dataclasses import asdict
 from enum import Enum
 
 from .evaluation.rules import Fault
+from .evaluation.scoring import estimate_score
 from .pipeline import analyze_file
 
 SYMBOL = {Fault.OK: "·", Fault.EARLY: "F", Fault.LATE: "S", Fault.MISSING: "X", Fault.WEAK: "L"}
@@ -26,6 +27,9 @@ def print_report(path: str, res) -> None:
         print(f"Soll-Abstand {t.interval_ms:.0f} ms | Streuung der Abstände {t.gap_sd_ms:.1f} ms | "
               f"{t.within_hint_pct:.0f} % der Knaller innerhalb ±15 ms")
         print(f"Einschätzung: {t.rating}")
+        est = estimate_score([t])
+        if est:
+            print(f"Geschätzt (Maßstab Rupertigau 2026): {est.text()}")
         print("\nRaster (Zeile = Runde, Spalte = Schnalzer; · ok, F zu früh, S zu spät, X fehlt, L zu leise, ? unsicher)")
         print("Runde  " + " ".join(f"{p}" for p in range(1, 10)))
         for r in range(1, 12):
@@ -42,6 +46,9 @@ def print_report(path: str, res) -> None:
             print(f"  Nr. {s.position}: {s.recommendation}")
         for note in t.notes:
             print(f"Hinweis: {note}")
+    total = estimate_score(res.takes) if len(res.takes) > 1 else None
+    if total:
+        print(f"\nAlle {len(res.takes)} Durchgänge zusammen, geschätzt: {total.text()}")
 
 
 def _json_default(o):
