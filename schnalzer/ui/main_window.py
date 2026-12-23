@@ -520,9 +520,22 @@ class MainWindow(QtWidgets.QMainWindow):
             f"{b(schnalzer_label(s.position, names))}, Runde {s.round}",
             f"Bewertung: {b(LABELS[slot_key(s)])}" + (" (unsicher)" if s.uncertain else ""),
             f"Zeit: {fmt(s.time, 3, ' s')}",
-            f"Abstand zum Vordermann: {fmt(s.gap_prev_ms, 0, ' ms')}",
-            f"Eigene Abweichung: {fmt(s.deviation_ms, 0, ' ms', sign=True)}"
-            f" (Raster {fmt(s.grid_deviation_ms, 0, ' ms', sign=True)}, Abstand {fmt(s.gap_deviation_ms, 0, ' ms', sign=True)})",
+        ]
+        if s.position == 1:
+            if s.slot == 0:
+                lines.append("Startknall: gibt den Takt vor, kann nicht zu früh oder zu spät sein")
+            lines += [
+                f"Abstand zum eigenen Knall der Runde davor: {fmt(s.round_gap_ms, 0, ' ms')}",
+                f"Takt-Abweichung: {fmt(s.deviation_ms, 0, ' ms', sign=True)}"
+                f" (eigene Linie {fmt(s.grid_deviation_ms, 0, ' ms', sign=True)}, Rundenabstand {fmt(s.gap_deviation_ms, 0, ' ms', sign=True)})",
+            ]
+        else:
+            lines += [
+                f"Abstand zum Vordermann: {fmt(s.gap_prev_ms, 0, ' ms')}",
+                f"Eigene Abweichung: {fmt(s.deviation_ms, 0, ' ms', sign=True)}"
+                f" (Raster {fmt(s.grid_deviation_ms, 0, ' ms', sign=True)}, Abstand {fmt(s.gap_deviation_ms, 0, ' ms', sign=True)})",
+            ]
+        lines += [
             f"Pegel: {fmt(s.level_db, 1, ' dBFS')} (erwartet {fmt(s.expected_level_db, 1, ' dBFS')})"
             + (" – übersteuert" if s.clipped else ""),
         ]

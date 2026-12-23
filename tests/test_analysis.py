@@ -120,3 +120,30 @@ def test_temposprung_wird_nur_dem_verursacher_angelastet():
     assert slot(t, 40).fault == Fault.LATE
     falsch = [s.slot for s in t.slots if s.fault in (Fault.EARLY, Fault.LATE) and s.slot != 40]
     assert falsch == []
+
+
+def test_nr1_startknall_ist_nie_zu_frueh_oder_zu_spaet():
+    # Der erste Knall kommt 40 ms "zu früh" gegenüber dem Raster der anderen
+    res, _ = run(offsets_ms={0: -40.0})
+    t = res.takes[0]
+    first = slot(t, 0)
+    assert first.position == 1 and first.round == 1
+    assert first.fault == Fault.OK and first.deviation_ms is None and not first.hint
+
+
+def test_nr1_wird_am_eigenen_takt_gemessen():
+    # Nr. 1 kommt in Runde 6 (Platz 45) 35 ms zu spät
+    res, _ = run(offsets_ms={45: 35.0})
+    t = res.takes[0]
+    assert slot(t, 45).position == 1 and slot(t, 45).fault == Fault.LATE
+    assert slot(t, 45).round_gap_ms is not None
+    assert slot(t, 54).fault == Fault.OK  # Runde danach wieder im eigenen Takt
+    assert "Takt" in t.schnalzer[0].recommendation
+
+
+def test_nr1_nicht_schuld_wenn_nr9_davor_zu_spaet():
+    # Nr. 9 in Runde 3 (Platz 26) kommt 35 ms zu spät, Nr. 1 danach bleibt im eigenen Takt
+    res, _ = run(offsets_ms={26: 35.0})
+    t = res.takes[0]
+    assert slot(t, 26).fault == Fault.LATE
+    assert slot(t, 27).fault == Fault.OK
