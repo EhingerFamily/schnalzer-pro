@@ -317,7 +317,7 @@ def evaluate_take(
     first = slots[0]
     if first.time is not None and first.uncertain and first.level_db is not None and first.expected_level_db is not None \
             and first.level_db < first.expected_level_db - 2 * th.weak_db:
-        notes.append(f"Der erste Knall ist sehr leise ({first.level_db:.0f} dBFS). Vielleicht ist es ein Geräusch vor dem eigentlichen Start. Bitte in der Wellenform prüfen.")
+        notes.append(f"Der erste Knall ist sehr leise ({first.level_db:.0f} dBFS statt etwa {first.expected_level_db:.0f}). Entweder ein schwacher Startknall oder ein Geräusch vor dem Start. Bitte anhören.")
     extras = [cracks[i] for i in alignment.extras if not cracks[i].echo_suspect]
     echoes = sum(cracks[i].echo_suspect for i in alignment.extras)
     if extras:
