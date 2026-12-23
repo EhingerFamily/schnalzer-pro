@@ -112,6 +112,11 @@ class TakeResult:
     transition_dev_ms: list[tuple[int, float]] = field(default_factory=list)  # (Runde, Abweichung) je Übergang
 
 
+TRANSITION_MS = 60.0  # einzelner Übergang deutlich daneben
+TRANSITION_MEAN_MS = 45.0  # Übergang im Schnitt deutlich daneben
+TRANSITION_TREND_MS = 25.0  # ab hier gilt die Ursache als Tempo bzw. Abstände
+
+
 def _transition(slots: list["SlotResult"], step: np.ndarray, th: "Thresholds", positions: int) -> tuple[str | None, list[tuple[int, float]]]:
     """Übergang Nr. 9 -> Nr. 1: Lücke oder zu knapp, keinem einzelnen Schnalzer angelastet.
 
@@ -126,10 +131,13 @@ def _transition(slots: list["SlotResult"], step: np.ndarray, th: "Thresholds", p
     if len(devs) < 3:
         return None, devs
     d = np.array([v for _, v in devs])
-    gaps = [r for r, v in devs if v >= th.fault_ms]
-    tight = [r for r, v in devs if v <= -th.fault_ms]
+    # Kalibriert an den Referenzen: Beim Sieger (Ainring VI, 1. Durchgang) ist der
+    # Übergang im Schnitt 38 ms zu knapp, hörbar ist das nicht. Die Zeile erscheint
+    # deshalb erst ab mindestens zwei Übergängen mit 60 ms oder einem Schnitt ab 45 ms.
+    gaps = [r for r, v in devs if v >= TRANSITION_MS]
+    tight = [r for r, v in devs if v <= -TRANSITION_MS]
     mean = float(d.mean())
-    if not gaps and not tight and abs(mean) < th.hint_ms:
+    if len(gaps) + len(tight) < 2 and abs(mean) < TRANSITION_MEAN_MS:
         return None, devs
     parts = []
     if gaps:
@@ -137,10 +145,10 @@ def _transition(slots: list["SlotResult"], step: np.ndarray, th: "Thresholds", p
     if tight:
         parts.append(f"{len(tight)}× zu knapp (Runde {', '.join(map(str, tight))})")
     text = (", ".join(parts) + ". ") if parts else ""
-    if mean >= th.hint_ms:
+    if mean >= TRANSITION_TREND_MS:
         text += (f"Im Schnitt {mean:.0f} ms zu lang. Die Runde von Nr. 1 ist länger als neun Abstände: "
                  "entweder das Tempo insgesamt etwas anziehen oder die Abstände zwischen den Schnalzern etwas weiter machen.")
-    elif mean <= -th.hint_ms:
+    elif mean <= -TRANSITION_TREND_MS:
         text += (f"Im Schnitt {abs(mean):.0f} ms zu knapp. Die Runde von Nr. 1 ist kürzer als neun Abstände: "
                  "entweder das Tempo insgesamt etwas ruhiger nehmen oder die Abstände zwischen den Schnalzern enger machen.")
     else:
