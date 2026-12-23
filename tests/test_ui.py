@@ -58,3 +58,69 @@ def test_aufnahme_ohne_pass(app):
     assert w.history.rowCount() == 0
     assert "keine vollständige Pass" in w.summary.text()
     w.close()
+
+
+def _wait_for_worker(app, w, timeout_s=30):
+    import time
+
+    t0 = time.monotonic()
+    while w._thread is not None and time.monotonic() - t0 < timeout_s:
+        app.processEvents()
+        time.sleep(0.01)
+    app.processEvents()
+
+
+def test_durchgaenge_anpassen_und_neu_auswerten(app):
+    from schnalzer.ui.main_window import MainWindow
+    from test_training_session import training_recording
+
+    db = Database(":memory:")
+    w = MainWindow(db)
+    x, truth = training_recording(takes=3)
+    w.show_result("probe.wav", x, SR, analyze_signal(x, SR))
+    assert w.take_box.count() == 3
+    tid = w.training_id
+
+    w.act_edit.setChecked(True)
+    assert w.wave.is_editing() and len(w.wave.edit_ranges()) == 3
+    w.wave.remove_selected_region()  # zuletzt hinzugefügter Bereich = Durchgang 3
+    assert len(w.wave.edit_ranges()) == 2
+    w._end_edit_mode(apply=True)
+    _wait_for_worker(app, w)
+
+    assert not w.wave.is_editing()
+    assert w.take_box.count() == 2
+    assert w.training_id == tid
+    assert len(db.take_ranges(tid)) == 2
+    assert db.trainings(w.pass_id)[0].takes == 2
+    w.close()
+
+
+def test_aufnahme_und_wiedergabe_ohne_geraete(app):
+    from schnalzer.ui.main_window import MainWindow
+    from schnalzer.ui.record_dialog import RecordDialog, save_recording
+
+    w = MainWindow(Database(":memory:"))
+    x, _ = make_pass()
+    w.show_result("t.wav", x, SR, analyze_signal(x, SR))
+    if not w.player.available():
+        assert w.player.play(x, SR, 0, 1, 0.5, []) is False
+    dlg = RecordDialog(w)
+    if dlg.device_box.count() == 0:
+        assert not dlg.btn_start.isEnabled()
+    dlg.close()
+    w.close()
+
+
+def test_aufnahme_speichern(tmp_path):
+    import soundfile as sf
+
+    from schnalzer.ui.record_dialog import save_recording
+
+    x, _ = make_pass()
+    p = save_recording(x, SR, tmp_path)
+    assert p.name.startswith("Training_") and p.suffix == ".wav"
+    y, sr = sf.read(p, dtype="float32")
+    assert sr == SR and len(y) == len(x)
+    np = pytest.importorskip("numpy")
+    assert np.max(np.abs(y - x)) < 1e-5
