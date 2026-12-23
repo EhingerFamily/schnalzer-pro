@@ -86,7 +86,14 @@ class Database:
         self.con = sqlite3.connect(str(self.path))
         self.con.execute("PRAGMA foreign_keys = ON")
         self.con.executescript(SCHEMA)
+        self._migrate()
         self.ensure_pass(DEFAULT_PASS)
+
+    def _migrate(self) -> None:
+        cols = {r[1] for r in self.con.execute("PRAGMA table_info(training)")}
+        if "take_ranges" not in cols:  # ab Version 0.3: von Hand angepasste Durchgänge
+            self.con.execute("ALTER TABLE training ADD COLUMN take_ranges TEXT")
+            self.con.commit()
 
     def close(self) -> None:
         self.con.close()
@@ -122,14 +129,35 @@ class Database:
 
     # Trainings ------------------------------------------------------------
     def save_training(self, pass_id: int, audio_path: str, result, note: str = "", when: datetime | None = None) -> int:
-        from ..evaluation.rules import Fault
-
         created = (when or datetime.now()).isoformat(timespec="seconds")
         cur = self.con.execute(
             "INSERT INTO training (pass_id, created_at, audio_path, note) VALUES (?, ?, ?, ?)",
             (pass_id, created, str(audio_path), note),
         )
         tid = cur.lastrowid
+        self._write_takes(tid, result)
+        self.con.commit()
+        return tid
+
+    def update_training(self, training_id: int, result, take_ranges: list[tuple[float, float]] | None) -> None:
+        """Ersetzt die Auswertung, z. B. nach dem Anpassen der Durchgänge von Hand."""
+        self.con.execute("DELETE FROM take_result WHERE training_id = ?", (training_id,))
+        self.con.execute(
+            "UPDATE training SET take_ranges = ? WHERE id = ?",
+            (json.dumps(take_ranges) if take_ranges is not None else None, training_id),
+        )
+        self._write_takes(training_id, result)
+        self.con.commit()
+
+    def take_ranges(self, training_id: int) -> list[tuple[float, float]] | None:
+        row = self.con.execute("SELECT take_ranges FROM training WHERE id = ?", (training_id,)).fetchone()
+        if not row or not row[0]:
+            return None
+        return [tuple(r) for r in json.loads(row[0])]
+
+    def _write_takes(self, tid: int, result) -> None:
+        from ..evaluation.rules import Fault
+
         for n, t in enumerate(result.takes, 1):
             timing = sum(s.fault in (Fault.EARLY, Fault.LATE) for s in t.slots)
             tone = sum(s.fault in (Fault.MISSING, Fault.WEAK) for s in t.slots)
@@ -138,8 +166,6 @@ class Database:
                 (tid, n, sum(s.time is not None for s in t.slots), t.gap_sd_ms, t.within_hint_pct,
                  timing, tone, t.rating, json.dumps(asdict(t), default=_json_default, ensure_ascii=False)),
             )
-        self.con.commit()
-        return tid
 
     def trainings(self, pass_id: int) -> list[TrainingRow]:
         rows = self.con.execute(

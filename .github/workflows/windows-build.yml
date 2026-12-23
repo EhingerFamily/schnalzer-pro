@@ -2,7 +2,7 @@ name: Windows-Programm bauen
 
 on:
   push:
-    branches: [main, phase-1-oberflaeche]
+    branches: [main, phase-1-oberflaeche, phase-2-aufnahme, claude/project-thread-5xsrhj]
   workflow_dispatch:
 
 permissions:
@@ -36,6 +36,7 @@ jobs:
             --collect-data pyqtgraph `
             --collect-all _soundfile_data `
             --collect-submodules schnalzer `
+            --hidden-import PySide6.QtMultimedia `
             packaging/schnalzer_pro.py
 
       - name: Startprobe der Programmdatei (Analyse, ohne Bildschirm)
@@ -88,7 +89,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $tag = "vorschau-${{ github.ref_name }}"
+          $tag = "vorschau-${{ github.ref_name }}" -replace "/", "-"
           $notes = "Automatisch gebaut aus ${{ github.ref_name }} (${{ github.sha }}). SchnalzerPro.exe herunterladen und per Doppelklick starten. Der erste Start kann bis zu einer Minute dauern."
           gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) {

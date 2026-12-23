@@ -64,6 +64,39 @@ Einstufung nach Streuung: ≤ 17,5 ms Sieger-Niveau, ≤ 21 ms Spitzenfeld, ≤ 
 Platz-20-Niveau, darüber zu unruhig. Die Preisrichter bewerten mehr als den Takt;
 das ist nur ein Richtwert (Bergheim I liegt im Takt besser als sein 30. Platz).
 
+## 7. Punkte und Platz schätzen (`evaluation/scoring.py`)
+
+Maßstab ist das Rupertigau-Preisschnalzen 2026, Allgemeine Klasse: 153 Passen, davon 152 mit
+abrufbarer Aufnahme (der Link zu Freidling IV führt ins Leere).
+
+1. Je Durchgang entstehen zehn Kennzahlen (`evaluation/features.py`): Streuung der Abstände,
+   eigene Abweichung, Anteil Hinweise/Fehler, enge Abstände, Lücken, fehlende Knaller,
+   Pegelschwankung je Schnalzer, Pegelanstieg und Tempodrift. Der absolute Pegel geht nicht ein.
+2. Ein lineares Modell (Ridge, Logit-Skala 0–200) ist an den amtlichen Punkten gelernt.
+3. Der Platz ist der Rang der geschätzten Punkte in der Ergebnisliste.
+
+**Prüfung:** Jeder Verein wurde mit einem Modell geschätzt, das nur andere Vereine kennt.
+
+| | mittlerer Fehler | Hälfte der Passen unter | 80 % der Passen unter |
+|---|---|---|---|
+| Punkte (zwei Durchgänge) | 10,8 | 7,3 | 17,9 |
+| Platz | 10,7 | 8 | 17 |
+
+Für einen einzelnen Durchgang liegt der mittlere Fehler bei 13,0 Punkten. Der angezeigte
+Bereich soll 80 % der Fälle abdecken; je nach Punktebereich waren es 67 bis 91 %.
+
+**Grenzen:** Die amtlichen Punkte gelten für beide Durchgänge zusammen, Einzelpunkte sind nicht
+veröffentlicht. Alle Referenzen stammen von einem Wettbewerb. Probehalber zugefügtes Rauschen
+oder Nachhall verschob die Schätzung im Mittel um 8 bis 11 Punkte, Übersteuerung um 3.
+
+**Neu lernen:** (benötigt nur NumPy/SciPy/soundfile)
+
+```
+python tools/referenz_laden.py ordner
+python tools/referenz_kennzahlen.py ordner kennzahlen.csv
+python tools/punktemodell_lernen.py kennzahlen.csv ordner/ergebnisse.csv
+```
+
 ## Bekannte Grenzen
 
 * Zwei Knaller näher als ~15 ms verschmelzen zu einem.

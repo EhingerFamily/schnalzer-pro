@@ -7,8 +7,12 @@ from pathlib import Path
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
+import soundfile as sf
+
 from ..audio.io import load_audio
+from ..audio.qt_audio import Player
 from ..evaluation.rules import Fault, SlotResult, TakeResult
+from ..evaluation.scoring import estimate_score
 from ..pipeline import AnalysisResult, analyze_signal
 from ..storage.db import Database
 from .style import COLORS, LABELS, SYMBOLS, fmt, schnalzer_label, slot_color, slot_key
@@ -23,15 +27,20 @@ class AnalysisWorker(QtCore.QObject):
     finished = QtCore.Signal(object, object, int, object)  # pfad, signal, rate, ergebnis
     failed = QtCore.Signal(str, str)
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, take_ranges=None, x: np.ndarray | None = None, sr: int | None = None):
         super().__init__()
         self.path = path
+        self.take_ranges = take_ranges
+        self.x, self.sr = x, sr
 
     @QtCore.Slot()
     def run(self) -> None:
         try:
-            x, sr = load_audio(self.path)
-            res = analyze_signal(x, sr)
+            if self.x is None:
+                x, sr = load_audio(self.path)
+            else:
+                x, sr = self.x, self.sr
+            res = analyze_signal(x, sr, take_ranges=self.take_ranges)
             self.finished.emit(self.path, x, sr, res)
         except Exception as e:  # noqa: BLE001 - jeder Fehler soll im Fenster ankommen
             self.failed.emit(self.path, str(e))
@@ -68,6 +77,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.take: TakeResult | None = None
         self._thread: QtCore.QThread | None = None
         self._save_next = True
+        self._pending_training: int | None = None
+        self._reanalysing = False
+        self.training_id: int | None = None
+        self.x: np.ndarray | None = None
+        self.sr = 44100
+        self.player = Player(self)
+        self.player.positionChanged.connect(self.wave_playhead)
+        self.player.playingChanged.connect(self._playing_changed)
 
         self._build_toolbar()
         self._build_central()
@@ -109,6 +126,50 @@ class MainWindow(QtWidgets.QMainWindow):
         a = QtGui.QAction("Ganze Aufnahme", self)
         a.triggered.connect(lambda: self.wave.zoom_all())
         tb.addAction(a)
+
+        # Zweite Zeile: Aufnehmen, Abspielen, Durchgänge
+        self.addToolBarBreak()
+        tb2 = self.addToolBar("Aufnahme und Wiedergabe")
+        tb2.setMovable(False)
+        tb2.setToolButtonStyle(QtCore.Qt.ToolButtonTextOnly)
+        self.act_record = QtGui.QAction("● Aufnehmen …", self)
+        self.act_record.setShortcut("Ctrl+R")
+        self.act_record.triggered.connect(self.record)
+        tb2.addAction(self.act_record)
+        tb2.addSeparator()
+        self.act_play = QtGui.QAction("▶ Abspielen", self)
+        self.act_play.setShortcut(QtCore.Qt.Key_Space)
+        self.act_play.setToolTip("Spielt den sichtbaren Ausschnitt der Wellenform ab (Leertaste)")
+        self.act_play.triggered.connect(self.toggle_play)
+        tb2.addAction(self.act_play)
+        tb2.addWidget(QtWidgets.QLabel(" Tempo: "))
+        self.speed_box = QtWidgets.QComboBox()
+        for label, v in [("Original", 1.0), ("75 %", 0.75), ("50 %", 0.5), ("25 %", 0.25)]:
+            self.speed_box.addItem(label, v)
+        self.speed_box.setToolTip(
+            "Langsamer abspielen: Jeder Knaller klingt original, nur die Abstände werden gedehnt.\n"
+            "So hört man, wer zu früh oder zu spät kommt."
+        )
+        tb2.addWidget(self.speed_box)
+        tb2.addSeparator()
+        self.act_edit = QtGui.QAction("Durchgänge anpassen", self)
+        self.act_edit.setCheckable(True)
+        self.act_edit.setToolTip("Orange Bereiche verschieben oder in der Breite ziehen, dann „Übernehmen“")
+        self.act_edit.toggled.connect(self._toggle_edit_mode)
+        tb2.addAction(self.act_edit)
+        self.act_add_take = QtGui.QAction("+ Durchgang", self)
+        self.act_add_take.triggered.connect(self._add_take_region)
+        self.act_del_take = QtGui.QAction("– Markierten entfernen", self)
+        self.act_del_take.triggered.connect(lambda: self.wave.remove_selected_region())
+        self.act_apply_takes = QtGui.QAction("✓ Übernehmen und neu auswerten", self)
+        self.act_apply_takes.triggered.connect(lambda: self._end_edit_mode(apply=True))
+        for a in (self.act_add_take, self.act_del_take, self.act_apply_takes):
+            tb2.addAction(a)
+            a.setVisible(False)
+        tb2.addSeparator()
+        self.act_export = QtGui.QAction("Durchgang als WAV speichern …", self)
+        self.act_export.triggered.connect(self.export_take)
+        tb2.addAction(self.act_export)
 
     def _build_central(self) -> None:
         self.summary = QtWidgets.QLabel()
@@ -260,16 +321,18 @@ class MainWindow(QtWidgets.QMainWindow):
             for c, v in enumerate(vals):
                 it = QtWidgets.QTableWidgetItem(v)
                 it.setData(QtCore.Qt.UserRole, r.audio_path)
+                it.setData(QtCore.Qt.UserRole + 1, r.id)
                 if c == 2:
                     it.setToolTip(r.rating)
                 self.history.setItem(i, c, it)
 
     def _open_history_row(self, row: int, col: int) -> None:
         path = self.history.item(row, 0).data(QtCore.Qt.UserRole)
+        tid = self.history.item(row, 0).data(QtCore.Qt.UserRole + 1)
         if not Path(path).exists():
             QtWidgets.QMessageBox.warning(self, "Datei fehlt", f"Die Aufnahme wurde nicht gefunden:\n{path}")
             return
-        self.open_file(path, save=False)
+        self.open_file(path, save=False, training_id=tid, take_ranges=self.db.take_ranges(tid))
 
     # Laden und Analysieren -------------------------------------------------
     def open_dialog(self) -> None:
@@ -277,15 +340,29 @@ class MainWindow(QtWidgets.QMainWindow):
         if path:
             self.open_file(path)
 
-    def open_file(self, path: str, save: bool = True) -> None:
+    def open_file(self, path: str, save: bool = True, training_id: int | None = None, take_ranges=None) -> None:
         if self._thread is not None:
             return
+        self.player.stop()
         self._save_next = save
-        self.statusBar().showMessage(f"Analysiere {Path(path).name} …")
+        self._pending_training = training_id
+        self._reanalysing = False
+        self._start_worker(AnalysisWorker(path, take_ranges), f"Analysiere {Path(path).name} …")
+
+    def reanalyse(self, take_ranges) -> None:
+        """Neu auswerten mit von Hand festgelegten Durchgängen (ohne die Datei neu zu laden)."""
+        if self._thread is not None or self.x is None:
+            return
+        self.player.stop()
+        self._reanalysing = True
+        self._start_worker(AnalysisWorker(self.audio_path, take_ranges, self.x, self.sr), "Werte die Durchgänge neu aus …")
+
+    def _start_worker(self, worker: AnalysisWorker, message: str) -> None:
+        self.statusBar().showMessage(message)
         self.act_open.setEnabled(False)
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         self._thread = QtCore.QThread(self)
-        self._worker = AnalysisWorker(path)
+        self._worker = worker
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
         self._worker.finished.connect(self._analysis_done)
@@ -307,30 +384,47 @@ class MainWindow(QtWidgets.QMainWindow):
         QtWidgets.QMessageBox.critical(self, "Analyse fehlgeschlagen", f"{Path(path).name}:\n{msg}")
 
     def _analysis_done(self, path: str, x: np.ndarray, sr: int, res: AnalysisResult) -> None:
-        self.show_result(path, x, sr, res, save=self._save_next)
+        if self._reanalysing:
+            ranges = res.take_ranges
+            if self.training_id is None:
+                self.training_id = self.db.save_training(self.pass_id, path, res)
+            self.db.update_training(self.training_id, res, ranges)
+            self._reload_history()
+            self.show_result(path, x, sr, res, save=False, training_id=self.training_id, keep_view=True)
+            return
+        self.show_result(path, x, sr, res, save=self._save_next, training_id=self._pending_training)
 
-    def show_result(self, path: str, x: np.ndarray, sr: int, res: AnalysisResult, save: bool = True) -> None:
+    def show_result(self, path: str, x: np.ndarray, sr: int, res: AnalysisResult, save: bool = True,
+                    training_id: int | None = None, keep_view: bool = False) -> None:
+        self.player.stop()
+        self._end_edit_mode(apply=False)
         self.audio_path = path
         self.result = res
+        self.x, self.sr = x, sr
+        self.training_id = training_id
         self.setWindowTitle(f"Schnalzer Pro – {Path(path).name}")
-        self.wave.set_audio(x, sr)
+        if not keep_view:
+            self.wave.set_audio(x, sr)
         self.take_box.blockSignals(True)
         self.take_box.clear()
         for n, t in enumerate(res.takes, 1):
-            self.take_box.addItem(f"{n} ({t.start:.1f}–{t.end:.1f} s)")
+            short = t.rating.split(" (")[0]
+            self.take_box.addItem(f"{n}: {short} ({t.start:.0f}–{t.end:.0f} s)")
         self.take_box.blockSignals(False)
         if save and res.takes:
-            self.db.save_training(self.pass_id, path, res)
+            self.training_id = self.db.save_training(self.pass_id, path, res)
             self._reload_history()
         if res.takes:
             self.take_box.setCurrentIndex(0)
             self._take_changed(0)
-            self.statusBar().showMessage(f"{len(res.takes)} Durchgang/Durchgänge erkannt.")
+            self.statusBar().showMessage(
+                f"{len(res.takes)} Durchgang/Durchgänge erkannt. Stimmt etwas nicht? „Durchgänge anpassen“."
+            )
         else:
             self.take = None
             self.wave.set_take(None)
             self._render_take()
-            self.statusBar().showMessage("Keine Pass erkannt (zu wenige Knaller).")
+            self.statusBar().showMessage("Keine Pass erkannt. Mit „Durchgänge anpassen“ kannst du sie selbst markieren.")
 
     def _take_changed(self, idx: int) -> None:
         if not self.result or idx < 0 or idx >= len(self.result.takes):
@@ -340,6 +434,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self._render_take()
 
     # Anzeige --------------------------------------------------------------
+    def _score_html(self, take: TakeResult) -> str:
+        """Zeile mit geschätzten Punkten und Platz (Maßstab: Rupertigau-Preisschnalzen 2026)."""
+        est = estimate_score([take])
+        if est is None:
+            return "<br>Keine Punkteschätzung: zu wenige Knaller für einen vollständigen Durchgang."
+        out = f"<br><b>Geschätzt {est.text()}</b> beim Rupertigau-Preisschnalzen 2026"
+        takes = self.result.takes if self.result else []
+        if len(takes) > 1:
+            total = estimate_score(takes)
+            if total is not None:
+                out += f"<br>Alle {len(takes)} Durchgänge zusammen: {total.text()}"
+                est = total if total.unusual else est
+        if est.unusual:
+            out += "<br><i>Werte außerhalb der Referenzaufnahmen, die Schätzung ist hier besonders unsicher.</i>"
+        return out
+
     def _render_take(self) -> None:
         t = self.take
         names = self.names() if self.pass_box.count() else [""] * 9
@@ -358,6 +468,7 @@ class MainWindow(QtWidgets.QMainWindow):
             f"<span style='font-size:15pt'><b>{t.rating}</b></span> &nbsp; "
             f"Knaller {present}/99 · Soll-Abstand {t.interval_ms:.0f} ms · Streuung {t.gap_sd_ms:.1f} ms · "
             f"{t.within_hint_pct:.0f} % innerhalb ±15 ms · Taktfehler {timing} · Tonfehler {tone}"
+            + self._score_html(t)
         )
         for s in t.slots:
             it = QtWidgets.QTableWidgetItem(("?" if s.uncertain and s.fault == Fault.OK else SYMBOLS[s.fault]))
@@ -426,7 +537,89 @@ class MainWindow(QtWidgets.QMainWindow):
         self.table.selectRow(s.position - 1)
         self.wave.show_slot(k)
 
+    # Aufnehmen -------------------------------------------------------------
+    def record(self) -> None:
+        from .record_dialog import RecordDialog
+
+        self.player.stop()
+        dlg = RecordDialog(self)
+        if dlg.exec() == QtWidgets.QDialog.Accepted and dlg.saved_path:
+            self.statusBar().showMessage(f"Gespeichert: {dlg.saved_path}")
+            self.open_file(str(dlg.saved_path))
+
+    # Abspielen -------------------------------------------------------------
+    def toggle_play(self) -> None:
+        if self.player.is_playing():
+            self.player.stop()
+            return
+        if self.x is None:
+            return
+        a, b = self.wave.visible_range()
+        if b - a < 0.05:
+            return
+        onsets = self.result.crack_times if self.result else []
+        if not self.player.play(self.x, self.sr, a, b, float(self.speed_box.currentData()), onsets):
+            QtWidgets.QMessageBox.warning(self, "Kein Lautsprecher", "Es wurde kein Audio-Ausgabegerät gefunden.")
+
+    def wave_playhead(self, t: float) -> None:
+        self.wave.set_playhead(t)
+
+    def _playing_changed(self, playing: bool) -> None:
+        self.act_play.setText("■ Stopp" if playing else "▶ Abspielen")
+        if not playing:
+            self.wave.set_playhead(None)
+
+    # Durchgänge anpassen ---------------------------------------------------
+    def _toggle_edit_mode(self, on: bool) -> None:
+        if on:
+            if self.x is None:
+                self.act_edit.setChecked(False)
+                return
+            ranges = self.result.take_ranges if self.result else []
+            self.wave.begin_edit(ranges)
+            self.statusBar().showMessage(
+                "Durchgänge anpassen: orange Bereiche verschieben oder an den Rändern ziehen. "
+                "Klick wählt einen Bereich aus. Danach „Übernehmen und neu auswerten“."
+            )
+        else:
+            self._end_edit_mode(apply=False)
+        for a in (self.act_add_take, self.act_del_take, self.act_apply_takes):
+            a.setVisible(on)
+
+    def _add_take_region(self) -> None:
+        a, b = self.wave.visible_range()
+        mid = (a + b) / 2
+        half = min(5.0, (b - a) / 4)
+        self.wave.add_region(max(0.0, mid - half), mid + half)
+
+    def _end_edit_mode(self, apply: bool) -> None:
+        if not self.wave.is_editing() and not self.act_edit.isChecked():
+            return
+        ranges = self.wave.edit_ranges()
+        self.wave.end_edit()
+        self.act_edit.blockSignals(True)
+        self.act_edit.setChecked(False)
+        self.act_edit.blockSignals(False)
+        for a in (self.act_add_take, self.act_del_take, self.act_apply_takes):
+            a.setVisible(False)
+        if apply:
+            self.reanalyse(ranges)
+
+    # Zuschneiden -----------------------------------------------------------
+    def export_take(self) -> None:
+        if self.x is None or not self.result or not self.result.take_ranges:
+            return
+        idx = max(0, self.take_box.currentIndex())
+        a, b = self.result.take_ranges[idx]
+        stem = Path(self.audio_path).stem if self.audio_path else "Aufnahme"
+        default = str(Path(self.audio_path).with_name(f"{stem}_Durchgang{idx + 1}.wav")) if self.audio_path else ""
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Durchgang speichern", default, "WAV (*.wav)")
+        if path:
+            sf.write(path, self.x[int(a * self.sr): int(b * self.sr)], self.sr, subtype="PCM_24")
+            self.statusBar().showMessage(f"Durchgang {idx + 1} gespeichert: {path}")
+
     def closeEvent(self, ev) -> None:
+        self.player.stop()
         if self._thread is not None:
             self._thread.quit()
             self._thread.wait(5000)
