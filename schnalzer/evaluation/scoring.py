@@ -1,8 +1,10 @@
 """Schätzt Punkte und Platz, wie sie beim Rupertigau-Preisschnalzen 2026 zu erwarten wären.
 
-Ein lineares Modell auf den Kennzahlen aus ``features.py``, gelernt an den Aufnahmen und
-amtlichen Punkten der Allgemeinen Klasse. Es rechnet auf der Logit-Skala, damit die
-Schätzung immer zwischen 0 und 200 Punkten bleibt.
+Gelernt an den Aufnahmen und amtlichen Punkten der Allgemeinen Klasse 2025 und 2026
+(``tools/punktemodell_lernen.py``). Das Modell hat zwei Teile: einen linearen mit festen
+Vorzeichen (mehr Fehler = weniger Punkte, gilt auch für ungewohnte Aufnahmen) und eine
+Support-Vektor-Regression für die Feinheiten. Gerechnet wird auf der Logit-Skala, damit
+die Schätzung immer zwischen 0 und 200 Punkten bleibt.
 """
 
 from __future__ import annotations
@@ -27,21 +29,32 @@ def from_logit(z):
     return MAX_POINTS / (1 + np.exp(-z))
 
 
+def kernel_model(x: np.ndarray, support: np.ndarray, coef: np.ndarray, gamma: float, intercept: float) -> np.ndarray:
+    """Support-Vektor-Regression mit RBF-Kern für die Zeilen von ``x``."""
+    d2 = ((x[:, None, :] - support[None, :, :]) ** 2).sum(-1)
+    return np.exp(-gamma * d2) @ coef + intercept
+
+
 @dataclass
 class ScoreEstimate:
     points: float
-    points_low: float  # 80-%-Bereich
+    points_low: float  # Bereich, in dem 2 von 3 geprüften Aufnahmen lagen
     points_high: float
     rank: int
     rank_best: int
     rank_worst: int
     field_size: int
+    takes: int  # Durchgänge, die in die Schätzung eingehen
     unusual: bool  # Kennzahlen außerhalb dessen, was in den Referenzaufnahmen vorkommt
 
-    def text(self) -> str:
-        ranks = f"Platz {self.rank_best}" if self.rank_best == self.rank_worst else f"Platz {self.rank_best} bis {self.rank_worst}"
-        return (f"ca. {self.points:.0f} von 200 Punkten ({self.points_low:.0f} bis {self.points_high:.0f}), "
-                f"etwa {ranks} von {self.field_size}")
+    @property
+    def headline(self) -> str:
+        return f"etwa Platz {self.rank} von {self.field_size} · ca. {self.points:.0f} von 200 Punkten"
+
+    @property
+    def range_text(self) -> str:
+        ranks = f"Platz {self.rank}" if self.rank_best == self.rank_worst else f"Platz {self.rank_best} bis {self.rank_worst}"
+        return f"in 2 von 3 Fällen {ranks}, {self.points_low:.0f} bis {self.points_high:.0f} Punkte"
 
 
 def rank_for(points: float) -> int:
@@ -66,8 +79,10 @@ def estimate_score(takes: list[TakeResult]) -> ScoreEstimate | None:
     F = np.array(rows)
     lo, hi = np.array(ref.FEATURE_MIN), np.array(ref.FEATURE_MAX)
     unusual = bool(((F < lo) | (F > hi)).any())
-    x = np.clip(F, lo, hi).mean(0)
-    z = float((x - ref.MEAN) / np.array(ref.SD) @ np.array(ref.COEF)) + ref.INTERCEPT
-    span = ref.RANGE_ONE_TAKE if len(rows) == 1 else ref.RANGE_TWO_TAKES
-    points, low, high = (float(from_logit(v)) for v in (z, z + span[0], z + span[1]))
-    return ScoreEstimate(points, low, high, rank_for(points), rank_for(high), rank_for(low), len(ref.POINTS), unusual)
+    x = (np.clip(F, lo, hi).mean(0) - ref.MEAN) / np.array(ref.SD)
+    z = float(kernel_model(x[None], np.array(ref.SUPPORT), np.array(ref.COEF), ref.GAMMA, ref.INTERCEPT)[0]) + float(x @ np.array(ref.LINEAR))
+    table = ref.RANGE_ONE_TAKE if len(rows) == 1 else ref.RANGE_TWO_TAKES
+    down, up = (float(np.interp(z, ref.RANGE_AT, [row[i] for row in table])) for i in (0, 1))
+    points, low, high = (float(from_logit(v)) for v in (z, z + down, z + up))
+    return ScoreEstimate(points, low, high, rank_for(points), rank_for(high), rank_for(low),
+                         len(ref.POINTS), len(rows), unusual)

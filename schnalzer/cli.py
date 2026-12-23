@@ -29,7 +29,7 @@ def print_report(path: str, res) -> None:
         print(f"Einschätzung: {t.rating}")
         est = estimate_score([t])
         if est:
-            print(f"Geschätzt (Maßstab Rupertigau 2026): {est.text()}")
+            print(f"Geschätzt (Maßstab Rupertigau 2026): {est.headline}; {est.range_text}")
         print("\nRaster (Zeile = Runde, Spalte = Schnalzer; · ok, F zu früh, S zu spät, X fehlt, L zu leise, ? unsicher)")
         print("Runde  " + " ".join(f"{p}" for p in range(1, 10)))
         for r in range(1, 12):
@@ -48,7 +48,7 @@ def print_report(path: str, res) -> None:
             print(f"Hinweis: {note}")
     total = estimate_score(res.takes) if len(res.takes) > 1 else None
     if total:
-        print(f"\nAlle {len(res.takes)} Durchgänge zusammen, geschätzt: {total.text()}")
+        print(f"\n{total.takes} Durchgänge zusammen, geschätzt: {total.headline}; {total.range_text}")
 
 
 def _json_default(o):

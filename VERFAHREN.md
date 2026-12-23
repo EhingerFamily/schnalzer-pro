@@ -66,35 +66,48 @@ das ist nur ein Richtwert (Bergheim I liegt im Takt besser als sein 30. Platz).
 
 ## 7. Punkte und Platz schätzen (`evaluation/scoring.py`)
 
-Maßstab ist das Rupertigau-Preisschnalzen 2026, Allgemeine Klasse: 153 Passen, davon 152 mit
-abrufbarer Aufnahme (der Link zu Freidling IV führt ins Leere).
+Maßstab ist das Rupertigau-Preisschnalzen 2026, Allgemeine Klasse. Gelernt wird an 152 Aufnahmen
+von 2026 und 146 von 2025 mit den amtlichen Punkten.
 
-1. Je Durchgang entstehen zehn Kennzahlen (`evaluation/features.py`): Streuung der Abstände,
-   eigene Abweichung, Anteil Hinweise/Fehler, enge Abstände, Lücken, fehlende Knaller,
-   Pegelschwankung je Schnalzer, Pegelanstieg und Tempodrift. Der absolute Pegel geht nicht ein.
-2. Ein lineares Modell (Ridge, Logit-Skala 0–200) ist an den amtlichen Punkten gelernt.
-3. Der Platz ist der Rang der geschätzten Punkte in der Ergebnisliste.
+1. Je Durchgang entstehen 17 Kennzahlen (`evaluation/features.py`) nur aus Zeit und Pegel der
+   zugeordneten Knaller. Fehlerregeln und absoluter Pegel gehen nicht ein.
+2. Das Modell (Logit-Skala 0–200) besteht aus einem linearen Teil mit festen Vorzeichen, damit mehr
+   Fehler auch bei ungewohnten Aufnahmen Punkte kosten, und einer Support-Vektor-Regression. Das Jahr ist ein eigenes
+   Merkmal, weil die Richter nicht jedes Jahr gleich streng urteilen; gerechnet wird für 2026.
+3. Der Platz ist der Rang der geschätzten Punkte in der Ergebnisliste 2026.
+4. Der Bereich kommt aus den Prüffehlern ähnlich eingestufter Passen: 2 von 3 lagen darin.
 
 **Prüfung:** Jeder Verein wurde mit einem Modell geschätzt, das nur andere Vereine kennt.
 
-| | mittlerer Fehler | Hälfte der Passen unter | 80 % der Passen unter |
-|---|---|---|---|
-| Punkte (zwei Durchgänge) | 10,8 | 7,3 | 17,9 |
-| Platz | 10,7 | 8 | 17 |
+| Mittlerer Fehler | Punkte |
+|---|---|
+| Gau 2026 (zwei Durchgänge) | 10,3 (erstes Modell 10,8) |
+| Gau 2025 (zwei Durchgänge) | 8,9 |
+| Passen ab 150 Punkten, beide Jahre | 6,4 |
+| einzelner Durchgang | 11,7 |
 
-Für einen einzelnen Durchgang liegt der mittlere Fehler bei 13,0 Punkten. Der angezeigte
-Bereich soll 80 % der Fälle abdecken; je nach Punktebereich waren es 67 bis 91 %.
+Platz 2026: im Mittel 10,3 Plätze daneben. Im angezeigten Bereich lagen 65 % der Aufnahmen; er ist im
+Mittel 10 Plätze breit ab geschätzten 175 Punkten und rund 30 Plätze im dichten Feld von 140 bis 174.
+Dort trennen 25 Punkte etwa 50 Passen, genauer geht es mit diesen Daten nicht.
+
+**Andere Mikrofone:** Zur Kontrolle dienten 111 Aufnahmen von sechs weiteren Preisschnalzen 2026.
+Gemessen an den Gau-Punkten derselben Passen lag die Schätzung dort im Mittel je Veranstaltung zwischen
+3 Punkten zu niedrig und 7 Punkten zu hoch; die einzelne Pass lag 9 bis 22 Punkte daneben, darin steckt auch
+die andere Tagesform. Merkmale der Tonspur (Hüllkurve, Störabstand) hätten den Fehler am Gau weiter
+gesenkt, lagen bei anderen Mikrofonen aber 7 bis 35 Punkte zu niedrig und sind deshalb nicht enthalten.
 
 **Grenzen:** Die amtlichen Punkte gelten für beide Durchgänge zusammen, Einzelpunkte sind nicht
-veröffentlicht. Alle Referenzen stammen von einem Wettbewerb. Probehalber zugefügtes Rauschen
-oder Nachhall verschob die Schätzung im Mittel um 8 bis 11 Punkte, Übersteuerung um 3.
+veröffentlicht.
 
-**Neu lernen:** (benötigt nur NumPy/SciPy/soundfile)
+**Neu lernen:**
 
 ```
-python tools/referenz_laden.py ordner
-python tools/referenz_kennzahlen.py ordner kennzahlen.csv
-python tools/punktemodell_lernen.py kennzahlen.csv ordner/ergebnisse.csv
+pip install scikit-learn pypdf
+python tools/referenz_laden.py gau2026
+python tools/referenz_laden.py gau2025 2025
+python tools/referenz_kennzahlen.py gau2026 gau2026/kennzahlen.csv
+python tools/referenz_kennzahlen.py gau2025 gau2025/kennzahlen.csv
+python tools/punktemodell_lernen.py gau2026 gau2025
 ```
 
 ## Bekannte Grenzen
