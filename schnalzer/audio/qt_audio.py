@@ -45,6 +45,7 @@ class Player(QtCore.QObject):
         self._timer.setInterval(30)
         self._timer.timeout.connect(self._tick)
         self._t_started = 0.0
+        self._duration_s = 0.0
 
     @staticmethod
     def available() -> bool:
@@ -62,11 +63,13 @@ class Player(QtCore.QObject):
         fmt = _choose_format(device, sr)
         pcm = to_pcm(y, sr, fmt.sampleRate(), fmt.channelCount(), _FMT.get(fmt.sampleFormat(), "float"))
         self._data = QtCore.QByteArray(pcm)
+        self._duration_s = len(y) / float(sr)
         self._buffer = QtCore.QBuffer(self)
         self._buffer.setData(self._data)
         self._buffer.open(QtCore.QIODevice.ReadOnly)
         self._sink = QtMultimedia.QAudioSink(device, fmt, self)
-        self._sink.stateChanged.connect(self._state)
+        # Kein stateChanged-Signal: PySide6 kann QAudio::State in der .exe nicht
+        # an Python-Slots übergeben. Das Ende erkennt _tick über state().
         self._start_s, self._end_s, self._speed = start_s, end_s, speed
         self._t_started = time.monotonic()
         self._sink.start(self._buffer)
@@ -93,9 +96,11 @@ class Player(QtCore.QObject):
             played = time.monotonic() - self._t_started
         t = self._start_s + played * self._speed
         self.positionChanged.emit(min(t, self._end_s))
-
-    def _state(self, state) -> None:
-        if state == QtMultimedia.QAudio.IdleState:  # Ende der Daten erreicht
+        finished = self._buffer is not None and self._buffer.atEnd()
+        idle = self._sink.state() in (QtMultimedia.QAudio.State.IdleState, QtMultimedia.QAudio.State.StoppedState)
+        # Sicherheitsnetz, falls ein Treiber nie in den Ruhezustand wechselt
+        overdue = time.monotonic() - self._t_started > self._duration_s + 1.0
+        if finished and (idle or overdue):
             self.stop()
 
 
