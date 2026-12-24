@@ -394,6 +394,13 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self.show_result(path, x, sr, res, save=self._save_next, training_id=self._pending_training)
 
+    @staticmethod
+    def _pasch_text(res: AnalysisResult) -> str:
+        if not res.pasch_ranges:
+            return ""
+        parts = ", ".join(f"{a:.0f}–{b:.0f} s" for a, b in res.pasch_ranges)
+        return f", Pasch bei {parts} (nicht bewertet)"
+
     def show_result(self, path: str, x: np.ndarray, sr: int, res: AnalysisResult, save: bool = True,
                     training_id: int | None = None, keep_view: bool = False) -> None:
         self.player.stop()
@@ -405,6 +412,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setWindowTitle(f"Schnalzer Pro – {Path(path).name}")
         if not keep_view:
             self.wave.set_audio(x, sr)
+        self.wave.set_pasch(res.pasch_ranges)
         self.take_box.blockSignals(True)
         self.take_box.clear()
         for n, t in enumerate(res.takes, 1):
@@ -418,13 +426,15 @@ class MainWindow(QtWidgets.QMainWindow):
             self.take_box.setCurrentIndex(0)
             self._take_changed(0)
             self.statusBar().showMessage(
-                f"{len(res.takes)} Durchgang/Durchgänge erkannt. Stimmt etwas nicht? „Durchgänge anpassen“."
+                f"{len(res.takes)} Durchgang/Durchgänge erkannt{self._pasch_text(res)}. Stimmt etwas nicht? „Durchgänge anpassen“."
             )
         else:
             self.take = None
             self.wave.set_take(None)
             self._render_take()
-            self.statusBar().showMessage("Keine Pass erkannt. Mit „Durchgänge anpassen“ kannst du sie selbst markieren.")
+            self.statusBar().showMessage(
+                f"Keine Pass erkannt{self._pasch_text(res)}. Mit „Durchgänge anpassen“ kannst du sie selbst markieren."
+            )
 
     def _take_changed(self, idx: int) -> None:
         if not self.result or idx < 0 or idx >= len(self.result.takes):

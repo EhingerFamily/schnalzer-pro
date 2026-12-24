@@ -2,7 +2,7 @@ name: Windows-Programm bauen
 
 on:
   push:
-    branches: [main, phase-1-oberflaeche, phase-2-aufnahme, claude/project-thread-5xsrhj, fix-abspielen-fehler, nr1-taktgeber, claude/project-thread-kwk99q]
+    branches: [main, phase-1-oberflaeche, phase-2-aufnahme, claude/project-thread-5xsrhj, fix-abspielen-fehler, nr1-taktgeber, claude/project-thread-kwk99q, pasch-erkennen]
   workflow_dispatch:
 
 permissions:
@@ -70,6 +70,9 @@ jobs:
           Get-Process -Name SchnalzerPro -ErrorAction SilentlyContinue | Stop-Process -Force
           if (-not $ok) { throw "Kein Programmfenster erschienen" }
 
+      - name: Bildschirmfotos zu einem Bild zusammenfassen
+        run: python packaging/fotos.py Bildschirmfotos.png
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -98,4 +101,4 @@ jobs:
             gh release edit $tag --notes $notes
           }
           gh release delete-asset $tag SchnalzerPro-Windows.zip --yes 2>$null
-          gh release upload $tag dist/SchnalzerPro.exe --clobber
+          gh release upload $tag dist/SchnalzerPro.exe Bildschirmfotos.png --clobber

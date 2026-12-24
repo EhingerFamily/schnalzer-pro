@@ -46,6 +46,21 @@ class WaveformView(pg.PlotWidget):
         self.scene().sigMouseClicked.connect(self._on_click)
         self.getViewBox().sigXRangeChanged.connect(self._update_label_visibility)
         self._duration = 0.0
+        self._pasch_items: list = []
+
+    def set_pasch(self, ranges: list[tuple[float, float]]) -> None:
+        """Erkannten Pasch grau hinterlegen und beschriften (wird nicht bewertet)."""
+        for it in self._pasch_items:
+            self.removeItem(it)
+        self._pasch_items = []
+        for a, b in ranges:
+            band = pg.LinearRegionItem((a, b), movable=False, brush=pg.mkBrush(110, 119, 129, 40), pen=pg.mkPen(None))
+            band.setZValue(-20)
+            label = pg.TextItem("Pasch (nicht bewertet)", color="#57606a", anchor=(0.5, 0))
+            label.setPos((a + b) / 2, 1.0)
+            self.addItem(band)
+            self.addItem(label)
+            self._pasch_items += [band, label]
 
     # Daten ----------------------------------------------------------------
     def set_audio(self, x: np.ndarray, sr: int) -> None:
