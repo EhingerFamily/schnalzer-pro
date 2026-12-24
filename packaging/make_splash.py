@@ -3,7 +3,8 @@
 import os
 import sys
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform != "win32":  # unter Windows kennt „offscreen“ keine Schriften, der Titel bestünde aus Kästchen
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtGui  # noqa: E402
 
 from schnalzer.ui.startbild import render  # noqa: E402
