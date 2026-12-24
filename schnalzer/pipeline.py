@@ -9,7 +9,7 @@ import numpy as np
 
 from .analysis.alignment import AlignmentSettings, align, refine_phase
 from .analysis.onsets import DetectorSettings, detect_cracks
-from .analysis.takes import estimate_interval, split_takes
+from .analysis.takes import estimate_interval, is_pasch, split_takes
 from .audio.io import load_audio
 from .evaluation.rules import TakeResult, Thresholds, evaluate_take
 
@@ -28,6 +28,7 @@ class AnalysisResult:
     takes: list[TakeResult]
     take_ranges: list[tuple[float, float]] = field(default_factory=list)  # Bereiche der Durchgänge (s)
     crack_times: list[float] = field(default_factory=list)  # alle erkannten Ereignisse (für das Abspielen)
+    pasch_ranges: list[tuple[float, float]] = field(default_factory=list)  # erkannter Pasch, wird nicht bewertet
 
 
 TAKE_PADDING_S = 0.5
@@ -54,9 +55,13 @@ def analyze_signal(
     take_ranges = sorted((max(0.0, a), min(len(x) / sr, b)) for a, b in take_ranges if b > a)
     takes: list[TakeResult] = []
     used_ranges: list[tuple[float, float]] = []
+    pasch: list[tuple[float, float]] = []
     for a, b in take_ranges:
         group = [c for c in cracks if a <= c.time <= b]
         if len(group) < 10:
+            continue
+        if is_pasch(group):
+            pasch.append((a, b))  # gemeinsames Schnalzen, keine Reihenfolge 1-9: nicht bewerten
             continue
         used_ranges.append((a, b))
         interval = estimate_interval(group)
@@ -69,7 +74,7 @@ def analyze_signal(
                 "(erster oder letzter Knaller fehlt). Bitte die Nummerierung prüfen."
             )
         takes.append(take)
-    return AnalysisResult(sr, len(x) / sr, takes, used_ranges, [c.time for c in cracks])
+    return AnalysisResult(sr, len(x) / sr, takes, used_ranges, [c.time for c in cracks], pasch)
 
 
 def analyze_file(path: str | Path, settings: AnalysisSettings | None = None) -> AnalysisResult:

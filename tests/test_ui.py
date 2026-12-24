@@ -214,3 +214,21 @@ def test_player_stops_when_driver_never_goes_idle(app):
     p._t_started = time.monotonic() - 2.0
     p._tick()
     assert not p.is_playing() and sink.stopped
+
+
+def test_pasch_wird_angezeigt(app, tmp_path):
+    from test_training_session import pass_mit_pasch
+
+    from schnalzer.pipeline import analyze_signal
+    from schnalzer.storage.db import Database
+    from schnalzer.ui.main_window import MainWindow
+    from synth import SR
+
+    x, _, _ = pass_mit_pasch()
+    res = analyze_signal(x, SR)
+    w = MainWindow(Database(tmp_path / "t.db"))
+    w.show_result(str(tmp_path / "pasch.wav"), x, SR, res, save=False)
+    assert w.take_box.count() == 2
+    assert "Pasch" in w.statusBar().currentMessage()
+    assert len(w.wave._pasch_items) == 2
+    w.close()

@@ -87,3 +87,40 @@ def test_pcm_hin_und_zurueck():
         np.testing.assert_allclose(back, y, atol=1e-3)
     # Umrechnung der Abtastrate (z. B. Gerät mit 48 kHz)
     assert abs(len(to_pcm(y, 44100, 48000, 1, "int16")) // 2 - 4800 * 48000 / 44100) <= 2
+
+
+def pass_mit_pasch(seed=5):
+    """Zwei Wertungsdurchgänge und danach der Pasch: alle knallen gemeinsam, in Gruppen mit Pausen."""
+    x, truth = make_pass(takes=2, pause_s=3.0, seed=seed)
+    rng = np.random.default_rng(seed)
+    start = truth[-1][-1] + 2.5
+    pasch = np.zeros(int((start + 12) * SR), dtype=np.float32)
+    pasch[: len(x)] = x
+    t = start
+    for _ in range(12):  # 12 Gruppen zu je 3 Ereignissen, dazwischen 0,6 s Pause
+        for dt in (0.0, 0.09, 0.18):
+            c = crack(rng, 0.8)
+            i = int((t + dt) * SR)
+            pasch[i : i + len(c)] += c
+        t += 0.78
+    return pasch, truth, start
+
+
+def test_pasch_wird_erkannt_und_nicht_bewertet():
+    from schnalzer.evaluation.scoring import estimate_score
+
+    x, truth, start = pass_mit_pasch()
+    res = analyze_signal(x, SR)
+    assert len(res.takes) == 2 and len(res.take_ranges) == 2
+    assert len(res.pasch_ranges) == 1
+    a, b = res.pasch_ranges[0]
+    assert a < start < b
+    est = estimate_score(res.takes)
+    assert est is None or est.takes == 2
+
+
+def test_pasch_auch_bei_manuellen_bereichen():
+    x, truth, start = pass_mit_pasch()
+    ranges = [(tr[0] - 0.3, tr[-1] + 0.3) for tr in truth] + [(start - 0.3, start + 10)]
+    res = analyze_signal(x, SR, take_ranges=ranges)
+    assert len(res.takes) == 2 and len(res.pasch_ranges) == 1
