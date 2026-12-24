@@ -435,18 +435,22 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # Anzeige --------------------------------------------------------------
     def _score_html(self, take: TakeResult) -> str:
-        """Zeile mit geschätzten Punkten und Platz (Maßstab: Rupertigau-Preisschnalzen 2026)."""
-        est = estimate_score([take])
-        if est is None:
+        """Geschätzter Platz und Punkte (Maßstab: Rupertigau-Preisschnalzen 2026).
+
+        Vorn steht die Schätzung für alle Durchgänge zusammen, denn so wird im Wettbewerb
+        gewertet und so ist sie am genauesten. Der gewählte Durchgang steht klein darunter.
+        """
+        takes = self.result.takes if self.result else [take]
+        total = estimate_score(takes)
+        if total is None:
             return "<br>Keine Punkteschätzung: zu wenige Knaller für einen vollständigen Durchgang."
-        out = f"<br><b>Geschätzt {est.text()}</b> beim Rupertigau-Preisschnalzen 2026"
-        takes = self.result.takes if self.result else []
-        if len(takes) > 1:
-            total = estimate_score(takes)
-            if total is not None:
-                out += f"<br>Alle {len(takes)} Durchgänge zusammen: {total.text()}"
-                est = total if total.unusual else est
-        if est.unusual:
+        scope = f"{total.takes} Durchgänge zusammen" if total.takes > 1 else "ein Durchgang"
+        out = (f"<br><span style='font-size:13pt'><b>Geschätzt {total.headline}</b></span> "
+               f"&nbsp;Preisschnalzen 2026, {scope}<br>{total.range_text}")
+        single = estimate_score([take]) if total.takes > 1 else None
+        if single is not None:
+            out += f"<br>Nur dieser Durchgang: {single.headline}"
+        if total.unusual:
             out += "<br><i>Werte außerhalb der Referenzaufnahmen, die Schätzung ist hier besonders unsicher.</i>"
         return out
 

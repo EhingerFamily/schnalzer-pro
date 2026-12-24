@@ -75,9 +75,9 @@ schnalzer-pro aufnahme.mp3         # öffnet die Datei gleich beim Start
   abwechselnd hinterlegt (R1–R11). Farbe = Bewertung (grün ok, gelb knapp, blau zu früh,
   rot zu spät, violett zu leise, grau gestrichelt fehlt, `?` unsicher). Mausrad zoomt,
   Ziehen verschiebt, Klick auf einen Marker zeigt die Details.
-* **Geschätzte Punkte und Platz**: über der Wellenform steht, was der Durchgang beim
-  Rupertigau-Preisschnalzen 2026 etwa gebracht hätte, mit Bereich. Bei mehreren Durchgängen
-  zusätzlich die Schätzung für alle zusammen. Verfahren und Genauigkeit: VERFAHREN.md.
+* **Geschätzte Punkte und Platz**: über der Wellenform steht, was die Aufnahme beim
+  Rupertigau-Preisschnalzen 2026 etwa gebracht hätte, alle Durchgänge zusammen, mit Bereich.
+  Darunter die Schätzung nur für den gewählten Durchgang. Verfahren und Genauigkeit: VERFAHREN.md.
 * **Raster** 11 Runden × 9 Schnalzer: Klick auf ein Feld springt in der Wellenform dorthin.
 * **Einzelanalyse**: je Schnalzer Knaller, Pegel (Ist/Soll), Abstand zum Vordermann,
   Abweichung, Streuung, Fehlerzahlen, darunter „Was muss besser werden?“.
