@@ -14,7 +14,8 @@ Bei jeder Änderung baut GitHub automatisch eine Programmdatei. Unter
 [Releases](https://github.com/EhingerFamily/schnalzer-pro/releases) die neueste
 „Schnalzer Pro – Vorschau“ öffnen, `SchnalzerPro.exe` herunterladen und doppelklicken.
 Es ist eine einzige Datei, sie kann überall liegen (z. B. auf dem Desktop). Beim Start
-erscheint sofort ein blaues Startbild; der erste Start kann bis zu einer Minute dauern.
+erscheint sofort das Startbild mit dem Schnalzer, der Spruch darunter
+(„oane, zwo, drei - dahin gehts!“) wächst mit dem Ladefortschritt; der erste Start kann bis zu einer Minute dauern.
 Ein Startprotokoll liegt in `%LOCALAPPDATA%\SchnalzerPro\start.log`.
 
 Windows zeigt beim ersten Start eventuell „Der Computer wurde durch Windows geschützt“,

@@ -27,5 +27,8 @@ schnalzer-pro = "schnalzer.ui.app:main"
 [tool.setuptools.packages.find]
 include = ["schnalzer*"]
 
+[tool.setuptools.package-data]
+"schnalzer.ui" = ["*.svg"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

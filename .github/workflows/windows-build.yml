@@ -2,7 +2,7 @@ name: Windows-Programm bauen
 
 on:
   push:
-    branches: [main, phase-1-oberflaeche, phase-2-aufnahme, claude/project-thread-5xsrhj, fix-abspielen-fehler, nr1-taktgeber, pasch-erkennen]
+    branches: [main, phase-1-oberflaeche, phase-2-aufnahme, claude/project-thread-5xsrhj, fix-abspielen-fehler, nr1-taktgeber, claude/project-thread-kwk99q, pasch-erkennen]
   workflow_dispatch:
 
 permissions:
@@ -31,13 +31,7 @@ jobs:
       - name: Programmdatei bauen (eine einzige .exe)
         run: |
           python packaging/make_splash.py build/splash.png
-          pyinstaller --noconfirm --clean --onefile --windowed --name SchnalzerPro `
-            --splash build/splash.png `
-            --collect-data pyqtgraph `
-            --collect-all _soundfile_data `
-            --collect-submodules schnalzer `
-            --hidden-import PySide6.QtMultimedia `
-            packaging/schnalzer_pro.py
+          pyinstaller --noconfirm --clean packaging/SchnalzerPro.spec
 
       - name: Startprobe der Programmdatei (Analyse, ohne Bildschirm)
         env:
@@ -51,25 +45,33 @@ jobs:
       - name: Fenstertest wie bei einem Doppelklick (mit Bildschirmfoto)
         shell: pwsh
         run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Save-Screen($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save((Join-Path $PWD $name))
+            $g.Dispose(); $bmp.Dispose()
+          }
           $p = Start-Process -FilePath dist/SchnalzerPro.exe -PassThru
           $ok = $false
           for ($i = 0; $i -lt 120; $i++) {
             Start-Sleep -Seconds 1
+            if ($i -lt 30) { Save-Screen ("startbild-{0:d2}.png" -f $i) }
             $procs = Get-Process -Name SchnalzerPro -ErrorAction SilentlyContinue
             $win = $procs | Where-Object { $_.MainWindowTitle -like "Schnalzer Pro*" -and $_.MainWindowTitle -ne "" }
             if ($win) { "Fenster nach $i s: $($win.MainWindowTitle)"; $ok = $true; break }
           }
           Start-Sleep -Seconds 3
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          $g = [System.Drawing.Graphics]::FromImage($bmp)
-          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          $bmp.Save("fenstertest.png")
+          Save-Screen "fenstertest.png"
           Copy-Item "$env:LOCALAPPDATA/SchnalzerPro/start.log" start.log -ErrorAction SilentlyContinue
           Get-Content start.log -ErrorAction SilentlyContinue
           Get-Process -Name SchnalzerPro -ErrorAction SilentlyContinue | Stop-Process -Force
           if (-not $ok) { throw "Kein Programmfenster erschienen" }
+
+      - name: Bildschirmfotos zu einem Bild zusammenfassen
+        run: python packaging/fotos.py Bildschirmfotos.png
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -77,6 +79,7 @@ jobs:
           name: Fenstertest
           path: |
             fenstertest.png
+            startbild-*.png
             start.log
 
       - uses: actions/upload-artifact@v4
@@ -98,4 +101,4 @@ jobs:
             gh release edit $tag --notes $notes
           }
           gh release delete-asset $tag SchnalzerPro-Windows.zip --yes 2>$null
-          gh release upload $tag dist/SchnalzerPro.exe --clobber
+          gh release upload $tag dist/SchnalzerPro.exe Bildschirmfotos.png --clobber

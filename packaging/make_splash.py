@@ -3,22 +3,12 @@
 import os
 import sys
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6 import QtCore, QtGui  # noqa: E402
+if sys.platform != "win32":  # unter Windows kennt „offscreen“ keine Schriften, der Titel bestünde aus Kästchen
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6 import QtGui  # noqa: E402
+
+from schnalzer.ui.startbild import render  # noqa: E402
 
 app = QtGui.QGuiApplication([])
-img = QtGui.QImage(460, 160, QtGui.QImage.Format_RGB32)
-img.fill(QtGui.QColor("#0969da"))
-p = QtGui.QPainter(img)
-p.setPen(QtGui.QColor("white"))
-f = QtGui.QFont()
-f.setPixelSize(30)
-f.setBold(True)
-p.setFont(f)
-p.drawText(img.rect().adjusted(0, -20, 0, 0), QtCore.Qt.AlignCenter, "Schnalzer Pro")
-f.setPixelSize(15)
-f.setBold(False)
-p.setFont(f)
-p.drawText(img.rect().adjusted(0, 60, 0, 0), QtCore.Qt.AlignCenter, "wird gestartet …")
-p.end()
-img.save(sys.argv[1])
+if not render().save(sys.argv[1]):
+    sys.exit(f"Startbild konnte nicht gespeichert werden: {sys.argv[1]}")
