@@ -10,9 +10,9 @@ von Hand korrigieren.
 
 ## Fertiges Programm für Windows (ohne Python)
 
-Bei jeder Änderung baut GitHub automatisch eine Programmdatei. Unter
-[Releases](https://github.com/EhingerFamily/schnalzer-pro/releases) die neueste
-„Schnalzer Pro – Vorschau“ öffnen, `SchnalzerPro.exe` herunterladen und doppelklicken.
+Die neueste Version gibt es immer unter diesem festen Link:
+[SchnalzerPro.exe herunterladen](https://github.com/EhingerFamily/schnalzer-pro/releases/latest/download/SchnalzerPro.exe),
+danach doppelklicken.
 Es ist eine einzige Datei, sie kann überall liegen (z. B. auf dem Desktop). Beim Start
 erscheint sofort das Startbild mit dem Schnalzer, der Spruch darunter
 („oane, zwo, drei - dahin gehts!“) wächst mit dem Ladefortschritt; der erste Start kann bis zu einer Minute dauern.
@@ -21,6 +21,12 @@ Ein Startprotokoll liegt in `%LOCALAPPDATA%\SchnalzerPro\start.log`.
 Windows zeigt beim ersten Start eventuell „Der Computer wurde durch Windows geschützt“,
 weil die Datei nicht signiert ist: auf **Weitere Informationen** und dann **Trotzdem
 ausführen** klicken.
+
+**Neue Version veröffentlichen:** Versionsnummer in `pyproject.toml` und
+`schnalzer/__init__.py` erhöhen und nach `main` übernehmen. GitHub baut die Datei und legt
+das Release an, der feste Link zeigt danach auf die neue Version. Ohne neue Nummer entsteht
+nur eine Vorschau („vorschau-…“) unter
+[Releases](https://github.com/EhingerFamily/schnalzer-pro/releases).
 
 ## Einrichtung mit Python (für Entwicklung)
 
@@ -39,7 +45,6 @@ schnalzer-pro
 ```
 
 Später reicht: `cd C:\Projekte\schnalzer-pro`, `.venv\Scripts\activate`, `schnalzer-pro`.
-Eine fertige Programmdatei (.exe) ohne Python-Installation ist für eine spätere Phase geplant.
 
 ## Installation (Entwicklung)
 

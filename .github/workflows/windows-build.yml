@@ -2,7 +2,7 @@ name: Windows-Programm bauen
 
 on:
   push:
-    branches: [main, phase-1-oberflaeche, phase-2-aufnahme, claude/project-thread-5xsrhj, fix-abspielen-fehler, nr1-taktgeber, claude/project-thread-kwk99q, pasch-erkennen]
+    branches: [main, phase-1-oberflaeche, phase-2-aufnahme, claude/project-thread-5xsrhj, fix-abspielen-fehler, nr1-taktgeber, claude/project-thread-kwk99q, claude/project-thread-5kwv2w, pasch-erkennen]
   workflow_dispatch:
 
 permissions:
@@ -102,3 +102,18 @@ jobs:
           }
           gh release delete-asset $tag SchnalzerPro-Windows.zip --yes 2>$null
           gh release upload $tag dist/SchnalzerPro.exe Bildschirmfotos.png --clobber
+
+      # Nur aus main und nur, wenn es die Version aus pyproject.toml noch nicht gibt.
+      # Vorschauen sind "prerelease" und übernehmen den festen Link releases/latest nie.
+      - name: Neue Version veröffentlichen (fester Link)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $version = python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
+          if ($LASTEXITCODE -ne 0 -or -not $version) { throw "Version nicht lesbar" }
+          $tag = "v$version"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) { "$tag ist schon veröffentlicht"; exit 0 }
+          gh release create $tag dist/SchnalzerPro.exe --latest --target ${{ github.sha }} --title "Schnalzer Pro $version" --notes-file packaging/VERSION-HINWEISE.md
