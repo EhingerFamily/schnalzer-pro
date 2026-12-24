@@ -52,3 +52,23 @@ def test_leiser_startknall_ainring5_wird_markiert():
     first = res.takes[0].slots[0]
     assert first.fault != Fault.EARLY and first.uncertain
     assert any("erste Knall ist sehr leise" in n for n in res.takes[0].notes)
+
+
+PASCH = os.environ.get("SCHNALZER_PASCH_DIR")
+
+
+@pytest.mark.skipif(not PASCH, reason="SCHNALZER_PASCH_DIR nicht gesetzt")
+@pytest.mark.parametrize("name", ["ainring2026-ainring5", "ainring2026-ainring6", "waging2026-fridolfing1",
+                                  "wals2026-gois3", "wals2026-loig1"])
+def test_pasch_der_gemeinde_aufnahmen(name):
+    p = Path(PASCH) / f"{name}.mp3"
+    if not p.exists():
+        pytest.skip(f"{p} fehlt")
+    res = analyze_file(p)
+    assert len(res.takes) == 2 and len(res.pasch_ranges) == 1
+    assert res.pasch_ranges[0][0] > res.take_ranges[-1][1]
+
+
+@pytest.mark.parametrize("name", ["ainring6", "ainring1", "ainring5", "ainring3", "bergheim1", "anthering4"])
+def test_kein_pasch_in_gau_aufnahmen(name):
+    assert _res(name).pasch_ranges == []

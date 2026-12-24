@@ -123,3 +123,9 @@ Nr. 1 hat keinen Vordermann. Sein erster Knall ist der Startpunkt und wird nie a
 Der Übergang von Nr. 9 auf Nr. 1 wird keinem Schnalzer angelastet, sondern in einer eigenen Zeile bewertet, und zwar nur, wenn er deutlich auffällt: mindestens zwei Übergänge mit Lücke oder zu knapp ab 60 ms oder im Schnitt mindestens 45 ms daneben. Beim Sieger Ainring VI ist der Übergang im 1. Durchgang im Schnitt 38 ms zu knapp, und das ist nicht hörbar. Ist der Übergang im Schnitt mindestens 25 ms zu lang, ist die Runde von Nr. 1 länger als neun Abstände: Entweder ist das Tempo insgesamt zu ruhig oder die Abstände zwischen den Schnalzern sind zu eng. Ist er im Schnitt zu knapp, gilt das Umgekehrte. Fallen nur einzelne Runden auf, prüft das Programm, ob Nr. 9 davor schon daneben lag.
 
 Ein sehr leiser erster Knall (mehr als 16 dB unter dem erwarteten Pegel) wird als unsicher markiert, weil es ein schwacher Startknall oder ein Geräusch vor dem Start sein kann.
+
+## Pasch
+
+Bei den Gemeinde-Preisschnalzen folgt nach den zwei Wertungsdurchgängen der Pasch. Dabei knallen alle gemeinsam in Gruppen. Das Programm hört deshalb nur wenige Ereignisse, die durch Pausen getrennt sind, und es gibt keine Reihenfolge 1 bis 9. Ein Teil gilt als Pasch, wenn er mindestens 5 Gruppen mit Pausen ab 350 ms hat und höchstens 115 Ereignisse. Bei den Pasch-Beispielen 2026 (Ainring, Wals, Waging) waren es 5 bis 13 Gruppen bei 30 bis 75 Ereignissen. Normale Durchgänge haben 1 bis 4 Gruppen bei über 90 Ereignissen. Der Pasch wird in der Wellenform grau hinterlegt, aber nicht bewertet und nicht in die Punkteschätzung einbezogen.
+
+Bekannte Grenze: Liegt der Pasch ohne Pause von 1,5 s direkt am zweiten Durchgang (z. B. Teisendorf, Saaldorf), trennt die automatische Erkennung die beiden nicht. Dann hilft „Durchgänge anpassen“.

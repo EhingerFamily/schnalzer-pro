@@ -21,6 +21,8 @@ def _fmt(v, nd=0, unit=""):
 
 def print_report(path: str, res) -> None:
     print(f"Datei: {path}  ({res.duration_s:.1f} s, {len(res.takes)} Durchgang/Durchgänge)")
+    for a, b in res.pasch_ranges:
+        print(f"Pasch bei {a:.1f}–{b:.1f} s erkannt, wird nicht bewertet.")
     for n, t in enumerate(res.takes, 1):
         present = sum(s.time is not None for s in t.slots)
         print(f"\n=== Durchgang {n}: {t.start:.2f}–{t.end:.2f} s, {present}/99 Knaller zugeordnet ===")
