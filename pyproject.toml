@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "schnalzer-pro"
-version = "0.2.0"
+version = "1.0.0"
 description = "Trainingsanalyse für das Aperschnalzen: erkennt Knaller, ordnet sie den neun Schnalzern zu und bewertet Takt und Ton."
 requires-python = ">=3.11"
 dependencies = [
