@@ -43,3 +43,12 @@ def test_pegel_steigt_nach_hinten(name):
     for t in _res(name).takes:
         lv = [s.median_level_db for s in t.schnalzer]
         assert sum(lv[6:9]) / 3 > sum(lv[0:3]) / 3 + 2
+
+
+def test_leiser_startknall_ainring5_wird_markiert():
+    from schnalzer.evaluation.rules import Fault
+
+    res = _res("ainring5")
+    first = res.takes[0].slots[0]
+    assert first.fault != Fault.EARLY and first.uncertain
+    assert any("erste Knall ist sehr leise" in n for n in res.takes[0].notes)

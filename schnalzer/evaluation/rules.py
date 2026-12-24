@@ -16,6 +16,13 @@ Richtung zeigen. Beispiele:
 * Nr. 4 kommt zu spät und alle danach schnalzen sauber hinter ihm weiter: nur
   Nr. 4 hat einen zu langen Abstand -> nur Nr. 4 zu spät. Die anderen folgen
   ihrem Vordermann richtig.
+
+Nr. 1 ist der Taktgeber und hat keinen Vordermann. Sein erster Knall ist der
+Startpunkt und kann weder zu früh noch zu spät sein. Ab Runde 2 wird Nr. 1 nur
+an seinem eigenen Takt gemessen: Abstand zu seinem Knall der Runde davor
+(Rundenabstand) und Abweichung von einer Geraden durch seine eigenen Knaller der
+Nachbarrunden. Dieselbe Schuldregel wie oben gilt, nur mit diesen beiden Werten.
+Der Übergang Nr. 9 -> Nr. 1 zählt nicht als Fehler von Nr. 1.
 """
 
 from __future__ import annotations
@@ -69,6 +76,7 @@ class SlotResult:
     hint: bool  # Abweichung über der Hinweisschwelle, aber unter der Fehlerschwelle
     uncertain: bool
     clipped: bool = False
+    round_gap_ms: float | None = None  # nur Nr. 1: Abstand zum eigenen Knall der Runde davor
 
 
 @dataclass
@@ -100,6 +108,55 @@ class TakeResult:
     within_hint_pct: float
     rating: str
     notes: list[str] = field(default_factory=list)
+    transition: str | None = None  # Bewertung des Übergangs Nr. 9 -> Nr. 1, nur wenn auffällig
+    transition_dev_ms: list[tuple[int, float]] = field(default_factory=list)  # (Runde, Abweichung) je Übergang
+
+
+TRANSITION_MS = 60.0  # einzelner Übergang deutlich daneben
+TRANSITION_MEAN_MS = 45.0  # Übergang im Schnitt deutlich daneben
+TRANSITION_TREND_MS = 25.0  # ab hier gilt die Ursache als Tempo bzw. Abstände
+
+
+def _transition(slots: list["SlotResult"], step: np.ndarray, th: "Thresholds", positions: int) -> tuple[str | None, list[tuple[int, float]]]:
+    """Übergang Nr. 9 -> Nr. 1: Lücke oder zu knapp, keinem einzelnen Schnalzer angelastet.
+
+    Nr. 1 gibt den Takt vor, Nr. 2 bis 9 reihen sich mit ihren Abständen ein. Passt die
+    Rundenzeit von Nr. 1 nicht zu neun Abständen, entsteht am Übergang eine Lücke (Runde
+    zu lang oder Abstände zu eng) oder es wird zu knapp (Runde zu kurz oder Abstände zu weit).
+    """
+    devs: list[tuple[int, float]] = []
+    for s in slots:
+        if s.position == 1 and s.slot > 0 and s.gap_prev_ms is not None and not np.isnan(step[s.slot]):
+            devs.append((s.round, s.gap_prev_ms - step[s.slot] * 1000))
+    if len(devs) < 3:
+        return None, devs
+    d = np.array([v for _, v in devs])
+    # Kalibriert an den Referenzen: Beim Sieger (Ainring VI, 1. Durchgang) ist der
+    # Übergang im Schnitt 38 ms zu knapp, hörbar ist das nicht. Die Zeile erscheint
+    # deshalb erst ab mindestens zwei Übergängen mit 60 ms oder einem Schnitt ab 45 ms.
+    gaps = [r for r, v in devs if v >= TRANSITION_MS]
+    tight = [r for r, v in devs if v <= -TRANSITION_MS]
+    mean = float(d.mean())
+    if len(gaps) + len(tight) < 2 and abs(mean) < TRANSITION_MEAN_MS:
+        return None, devs
+    parts = []
+    if gaps:
+        parts.append(f"{len(gaps)}× Lücke (Runde {', '.join(map(str, gaps))})")
+    if tight:
+        parts.append(f"{len(tight)}× zu knapp (Runde {', '.join(map(str, tight))})")
+    text = (", ".join(parts) + ". ") if parts else ""
+    if mean >= TRANSITION_TREND_MS:
+        text += (f"Im Schnitt {mean:.0f} ms zu lang. Die Runde von Nr. 1 ist länger als neun Abstände: "
+                 "entweder das Tempo insgesamt etwas anziehen oder die Abstände zwischen den Schnalzern etwas weiter machen.")
+    elif mean <= -TRANSITION_TREND_MS:
+        text += (f"Im Schnitt {abs(mean):.0f} ms zu knapp. Die Runde von Nr. 1 ist kürzer als neun Abstände: "
+                 "entweder das Tempo insgesamt etwas ruhiger nehmen oder die Abstände zwischen den Schnalzern enger machen.")
+    else:
+        nine = {s.round: s for s in slots if s.position == positions}
+        late9 = [r for r in gaps + tight if (n := nine.get(r - 1)) is not None and n.fault in (Fault.EARLY, Fault.LATE)]
+        text += "Im Schnitt passt der Übergang, es sind einzelne Runden"
+        text += (", meist weil Nr. 9 davor schon daneben lag." if late9 else ". Auf einen gleichmäßigen Anschluss von Nr. 9 an Nr. 1 achten.")
+    return text, devs
 
 
 def _expected_times(times: np.ndarray, window: int) -> tuple[np.ndarray, np.ndarray]:
@@ -115,6 +172,21 @@ def _expected_times(times: np.ndarray, window: int) -> tuple[np.ndarray, np.ndar
             a, b = np.polyfit(idx[sel], times[sel], 1)
             exp[k] = a * k + b
             step[k] = a
+    return exp, step
+
+
+def _leader_expected(times: np.ndarray, positions: int, window_rounds: int = 3) -> tuple[np.ndarray, np.ndarray]:
+    """Taktgeber Nr. 1: Sollzeit und Soll-Rundenabstand je Runde aus seinen eigenen Knallern."""
+    t1 = times[::positions]
+    R = len(t1)
+    exp = np.full(R, np.nan)
+    step = np.full(R, np.nan)
+    idx = np.arange(R)
+    for r in range(1, R):
+        sel = (np.abs(idx - r) <= window_rounds) & (idx != r) & ~np.isnan(t1)
+        if sel.sum() >= 3:
+            a, b = np.polyfit(idx[sel], t1[sel], 1)
+            exp[r], step[r] = a * r + b, a
     return exp, step
 
 
@@ -146,7 +218,25 @@ def _count_text(items: list[tuple[int, str]]) -> str:
     return ", ".join(f"{n}× {label}" for n, label in items if n)
 
 
+def _recommend_leader(s: dict, th: Thresholds) -> str:
+    parts: list[str] = []
+    if s["early"] + s["late"] >= 1 or s["sd_dev"] > th.hint_ms:
+        detail = _count_text([(s["early"], "zu früh"), (s["late"], "zu spät")])
+        parts.append(
+            f"Takt schwankt (±{s['sd_dev']:.0f} ms{', ' + detail if detail else ''}). "
+            "Als Taktgeber jede Runde im exakt gleichen Abstand schnalzen; die anderen richten sich nach dir."
+        )
+    if s["missing"] + s["weak"] > 0:
+        detail = _count_text([(s["missing"], "nicht gehört"), (s["weak"], "zu leise")])
+        parts.append(f"Ton: {detail}. Auf einen sauberen, kräftigen Knall achten.")
+    elif not np.isnan(s["level_gap"]) and s["level_gap"] < -3:
+        parts.append(f"Insgesamt {abs(s['level_gap']):.0f} dB leiser als für Position 1 zu erwarten.")
+    return " ".join(parts) if parts else "Takt sauber. Weiter so."
+
+
 def _recommend(p: int, s: dict, th: Thresholds) -> str:
+    if p == 1:
+        return _recommend_leader(s, th)
     parts: list[str] = []
     vor = f"Nr. {p - 1}" if p > 1 else "Nr. 9 der Runde davor"
     systematic = abs(s["mean_dev"]) >= th.hint_ms * 0.8
@@ -200,6 +290,7 @@ def evaluate_take(
     levels = np.array([cracks[i].level_db if i is not None else np.nan for i in alignment.slots])
     pos = np.arange(K) % positions + 1
     exp_t, step = _expected_times(times, th.window_slots)
+    lead_exp, lead_step = _leader_expected(times, positions)
     level_exp = _level_model(levels, pos)
 
     slots: list[SlotResult] = []
@@ -212,10 +303,20 @@ def evaluate_take(
                                     None, None, None, None, None, e_lvl, Fault.MISSING, False, False))
             continue
         c = cracks[ci]
-        grid_dev = None if np.isnan(exp_t[k]) else (c.time - exp_t[k]) * 1000
         gap = None if k == 0 or np.isnan(times[k - 1]) else (c.time - times[k - 1]) * 1000
-        gap_dev = None if gap is None or np.isnan(step[k]) else gap - step[k] * 1000
-        dev = _own_error(grid_dev, gap_dev, th)
+        round_gap = None
+        if p == 1:
+            # Taktgeber: nur am eigenen Takt messen, erster Knall ist der Startpunkt
+            ri = r - 1
+            prev = times[k - positions] if k >= positions else np.nan
+            round_gap = None if np.isnan(prev) else (c.time - prev) * 1000
+            grid_dev = None if np.isnan(lead_exp[ri]) else (c.time - lead_exp[ri]) * 1000
+            gap_dev = None if round_gap is None or np.isnan(lead_step[ri]) else round_gap - lead_step[ri] * 1000
+            dev = None if k == 0 else _own_error(grid_dev, gap_dev, th)
+        else:
+            grid_dev = None if np.isnan(exp_t[k]) else (c.time - exp_t[k]) * 1000
+            gap_dev = None if gap is None or np.isnan(step[k]) else gap - step[k] * 1000
+            dev = _own_error(grid_dev, gap_dev, th)
         fault, hint = Fault.OK, False
         if dev is not None and abs(dev) >= th.fault_ms:
             fault = Fault.EARLY if dev < 0 else Fault.LATE
@@ -223,9 +324,13 @@ def evaluate_take(
             hint = True
         if fault == Fault.OK and not c.clipped and c.level_db < e_lvl - th.weak_db:
             fault = Fault.WEAK
-        uncertain = c.close_neighbor or dev is None or abs(dev) > 2.5 * th.fault_ms
-        slots.append(SlotResult(k, p, r, c.time, None if np.isnan(exp_t[k]) else float(exp_t[k]),
-                                dev, grid_dev, gap_dev, gap, c.level_db, e_lvl, fault, hint, uncertain, c.clipped))
+        uncertain = c.close_neighbor or (dev is None and k != 0) or (dev is not None and abs(dev) > 2.5 * th.fault_ms)
+        if k == 0 and not c.clipped and c.level_db < e_lvl - 2 * th.weak_db:
+            uncertain = True  # sehr leiser Startknall: evtl. Störgeräusch vor dem ersten Knall
+        exp_k = lead_exp[r - 1] if p == 1 else exp_t[k]
+        slots.append(SlotResult(k, p, r, c.time, None if np.isnan(exp_k) else float(exp_k),
+                                dev, grid_dev, gap_dev, gap, c.level_db, e_lvl, fault, hint, uncertain, c.clipped,
+                                round_gap))
 
     summaries: list[SchnalzerSummary] = []
     for p in range(1, positions + 1):
@@ -258,6 +363,10 @@ def evaluate_take(
     n_unc = sum(s.uncertain for s in slots)
     if n_unc:
         notes.append(f"{n_unc} Zuordnungen unsicher (z. B. Doppelknaller oder große Abweichung). Bitte in der Wellenform prüfen.")
+    first = slots[0]
+    if first.time is not None and first.uncertain and first.level_db is not None and first.expected_level_db is not None \
+            and first.level_db < first.expected_level_db - 2 * th.weak_db:
+        notes.append(f"Der erste Knall ist sehr leise ({first.level_db:.0f} dBFS statt etwa {first.expected_level_db:.0f}). Entweder ein schwacher Startknall oder ein Geräusch vor dem Start. Bitte anhören.")
     extras = [cracks[i] for i in alignment.extras if not cracks[i].echo_suspect]
     echoes = sum(cracks[i].echo_suspect for i in alignment.extras)
     if extras:
@@ -266,6 +375,7 @@ def evaluate_take(
     if n_clip:
         notes.append(f"{n_clip} Knaller übersteuert. Aufnahmepegel senken oder Mikrofon weiter weg stellen; Pegelwerte dieser Knaller sind zu niedrig gemessen.")
     present = [cracks[i] for i in alignment.slots if i is not None]
+    trans, trans_devs = _transition(slots, step, th, positions)
     return TakeResult(
         start=present[0].time if present else 0.0,
         end=present[-1].time if present else 0.0,
@@ -273,4 +383,5 @@ def evaluate_take(
         slots=slots, schnalzer=summaries,
         extras=extras, echoes=echoes,
         gap_sd_ms=gap_sd, within_hint_pct=within, rating=_rating(gap_sd, within), notes=notes,
+        transition=trans, transition_dev_ms=trans_devs,
     )

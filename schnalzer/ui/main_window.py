@@ -504,9 +504,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.table.setItem(i, c, it)
         advice = []
         for s in t.schnalzer:
-            ok = s.recommendation.startswith("Passt")
+            ok = s.recommendation.endswith("Weiter so.")
             color = COLORS["ok"] if ok else "#24292f"
             advice.append(f"<p style='margin:2px 0; color:{color}'><b>{schnalzer_label(s.position, names)}:</b> {s.recommendation}</p>")
+        if t.transition:
+            advice.append(f"<p style='margin:6px 0 2px 0'><b>Übergang Nr. 9 → Nr. 1:</b> {t.transition}</p>")
         self.advice.setHtml("".join(advice))
         self.notes.setText("\n".join(t.notes))
 
@@ -524,9 +526,22 @@ class MainWindow(QtWidgets.QMainWindow):
             f"{b(schnalzer_label(s.position, names))}, Runde {s.round}",
             f"Bewertung: {b(LABELS[slot_key(s)])}" + (" (unsicher)" if s.uncertain else ""),
             f"Zeit: {fmt(s.time, 3, ' s')}",
-            f"Abstand zum Vordermann: {fmt(s.gap_prev_ms, 0, ' ms')}",
-            f"Eigene Abweichung: {fmt(s.deviation_ms, 0, ' ms', sign=True)}"
-            f" (Raster {fmt(s.grid_deviation_ms, 0, ' ms', sign=True)}, Abstand {fmt(s.gap_deviation_ms, 0, ' ms', sign=True)})",
+        ]
+        if s.position == 1:
+            if s.slot == 0:
+                lines.append("Startknall: gibt den Takt vor, kann nicht zu früh oder zu spät sein")
+            lines += [
+                f"Abstand zum eigenen Knall der Runde davor: {fmt(s.round_gap_ms, 0, ' ms')}",
+                f"Takt-Abweichung: {fmt(s.deviation_ms, 0, ' ms', sign=True)}"
+                f" (eigene Linie {fmt(s.grid_deviation_ms, 0, ' ms', sign=True)}, Rundenabstand {fmt(s.gap_deviation_ms, 0, ' ms', sign=True)})",
+            ]
+        else:
+            lines += [
+                f"Abstand zum Vordermann: {fmt(s.gap_prev_ms, 0, ' ms')}",
+                f"Eigene Abweichung: {fmt(s.deviation_ms, 0, ' ms', sign=True)}"
+                f" (Raster {fmt(s.grid_deviation_ms, 0, ' ms', sign=True)}, Abstand {fmt(s.gap_deviation_ms, 0, ' ms', sign=True)})",
+            ]
+        lines += [
             f"Pegel: {fmt(s.level_db, 1, ' dBFS')} (erwartet {fmt(s.expected_level_db, 1, ' dBFS')})"
             + (" – übersteuert" if s.clipped else ""),
         ]
