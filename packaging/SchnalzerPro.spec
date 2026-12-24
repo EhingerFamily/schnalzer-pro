@@ -18,7 +18,7 @@ sf_datas, sf_binaries, sf_hidden = collect_all("_soundfile_data")
 a = Analysis(
     [os.path.join(SPECPATH, "schnalzer_pro.py")],
     binaries=sf_binaries,
-    datas=collect_data_files("pyqtgraph") + sf_datas,
+    datas=collect_data_files("pyqtgraph") + collect_data_files("schnalzer") + sf_datas,
     hiddenimports=collect_submodules("schnalzer") + sf_hidden + ["PySide6.QtMultimedia"],
 )
 pyz = PYZ(a.pure)
