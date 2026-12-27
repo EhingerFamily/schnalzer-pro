@@ -2,7 +2,7 @@ name: Windows-Programm bauen
 
 on:
   push:
-    branches: [main, phase-1-oberflaeche, phase-2-aufnahme, claude/project-thread-5xsrhj, fix-abspielen-fehler, nr1-taktgeber, claude/project-thread-kwk99q, claude/project-thread-5kwv2w, pasch-erkennen]
+    branches: [main, phase-1-oberflaeche, phase-2-aufnahme, claude/project-thread-5xsrhj, fix-abspielen-fehler, nr1-taktgeber, claude/project-thread-kwk99q, claude/project-thread-5kwv2w, pasch-erkennen, claude/project-thread-7zlr3m]
   workflow_dispatch:
 
 permissions:
@@ -27,6 +27,10 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q
+
+      - name: Speichern-Fenster unter Windows (echter Dialog, nicht offscreen)
+        timeout-minutes: 3
+        run: python packaging/speichertest.py
 
       - name: Programmdatei bauen (eine einzige .exe)
         run: |

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -14,11 +15,17 @@ from ..audio.qt_audio import Player
 from ..evaluation.rules import Fault, SlotResult, TakeResult
 from ..evaluation.scoring import estimate_score
 from ..pipeline import AnalysisResult, analyze_signal
-from ..storage.db import Database
+from ..storage.db import Database, TrainingRow
+from .record_dialog import recordings_dir
 from .style import COLORS, LABELS, SYMBOLS, fmt, schnalzer_label, slot_color, slot_key
 from .waveform import WaveformView
 
 AUDIO_FILTER = "Audiodateien (*.wav *.mp3 *.flac *.ogg);;Alle Dateien (*)"
+DETAIL_HINT = "Klick auf einen Marker oder ein Feld im Raster zeigt die Details."
+
+
+def move_to_trash(path: str) -> bool:
+    return QtCore.QFile(path).moveToTrash()
 
 
 class AnalysisWorker(QtCore.QObject):
@@ -71,7 +78,8 @@ class MainWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.db = db or Database()
         self.setWindowTitle("Schnalzer Pro")
-        self.resize(1400, 900)
+        avail = self.screen().availableGeometry()
+        self.resize(min(1400, avail.width() - 20), min(900, avail.height() - 50))
         self.result: AnalysisResult | None = None
         self.audio_path: str | None = None
         self.take: TakeResult | None = None
@@ -80,6 +88,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._pending_training: int | None = None
         self._reanalysing = False
         self.training_id: int | None = None
+        self._history_rows: list[TrainingRow] = []
         self.x: np.ndarray | None = None
         self.sr = 44100
         self.player = Player(self)
@@ -179,15 +188,18 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.wave = WaveformView()
         self.wave.slotClicked.connect(self.select_slot)
-        self.wave.setMinimumHeight(220)
+        self.wave.setMinimumHeight(170)
 
         legend = QtWidgets.QLabel(
             "  ".join(f'<span style="color:{COLORS[k]}">■</span> {LABELS[k]}' for k in LABELS)
-            + '  &nbsp; <b>?</b> unsicher &nbsp; · · · nicht zugeordnet &nbsp;&nbsp; Mausrad = Zoom, Ziehen = verschieben, Klick auf Marker = Details'
+            + '  &nbsp; <b>?</b> unsicher &nbsp; · · · nicht zugeordnet &nbsp;&nbsp; Mausrad: Zoom, Ziehen: schieben, Klick: Details'
         )
+        # Ohne dies gibt die Legende eine Mindestbreite vor, die auf kleinen Bildschirmen zu groß ist
+        legend.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
         legend.setContentsMargins(8, 0, 8, 4)
 
         top = QtWidgets.QWidget()
+        top.setMinimumHeight(330)  # Platz für die umbrochene Kopfzeile, sonst überlappt die Legende
         tl = QtWidgets.QVBoxLayout(top)
         tl.setContentsMargins(0, 0, 0, 0)
         tl.addWidget(self.summary)
@@ -206,19 +218,25 @@ class MainWindow(QtWidgets.QMainWindow):
         self.grid.verticalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
         self.grid.cellClicked.connect(lambda r, c: self.select_slot(r * 9 + c))
         grid_box = QtWidgets.QGroupBox("Raster: Runde × Schnalzer")
+        grid_box.setMinimumWidth(345)  # alle neun Spalten bleiben sichtbar
         QtWidgets.QVBoxLayout(grid_box).addWidget(self.grid)
 
-        self.detail = QtWidgets.QLabel("Klick auf einen Marker oder ein Feld im Raster zeigt die Details.")
+        self.detail = QtWidgets.QLabel(DETAIL_HINT)
         self.detail.setWordWrap(True)
         self.detail.setTextFormat(QtCore.Qt.RichText)
         self.detail.setAlignment(QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft)
+        self.detail_scroll = QtWidgets.QScrollArea()
+        self.detail_scroll.setWidgetResizable(True)
+        self.detail_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.detail_scroll.setMinimumHeight(48)
+        self.detail_scroll.setWidget(self.detail)
         detail_box = QtWidgets.QGroupBox("Knaller")
-        QtWidgets.QVBoxLayout(detail_box).addWidget(self.detail)
+        QtWidgets.QVBoxLayout(detail_box).addWidget(self.detail_scroll)
 
         left = QtWidgets.QSplitter(QtCore.Qt.Vertical)
         left.addWidget(grid_box)
         left.addWidget(detail_box)
-        left.setSizes([330, 140])
+        left.setSizes([300, 170])
 
         # Einzelanalyse je Schnalzer
         cols = ["Schnalzer", "Knaller", "Pegel dBFS", "Soll-Pegel", "Abstand Vordermann",
@@ -261,15 +279,42 @@ class MainWindow(QtWidgets.QMainWindow):
         dock = QtWidgets.QDockWidget("Trainingsverlauf", self)
         dock.setFeatures(QtWidgets.QDockWidget.DockWidgetMovable | QtWidgets.QDockWidget.DockWidgetClosable)
         self.history = QtWidgets.QTableWidget(0, 5)
-        self.history.setHorizontalHeaderLabels(["Datum", "Datei", "Streuung", "Takt", "Ton"])
+        self.history.setHorizontalHeaderLabels(["Datum", "Name", "Streuung", "Takt", "Ton"])
         self.history.verticalHeader().setVisible(False)
         self.history.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self.history.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.history.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeToContents)
         self.history.horizontalHeader().setStretchLastSection(True)
         self.history.cellDoubleClicked.connect(self._open_history_row)
-        self.history.setToolTip("Doppelklick öffnet das Training erneut (die Audiodatei muss noch vorhanden sein).")
-        dock.setWidget(self.history)
+        self.history.setToolTip(
+            "Doppelklick öffnet das Training erneut (die Audiodatei muss noch vorhanden sein).\n"
+            "Rechtsklick: umbenennen oder löschen."
+        )
+        self.act_hist_open = QtGui.QAction("Öffnen", self.history)
+        self.act_hist_open.triggered.connect(lambda: self._open_history_row(self.history.currentRow(), 0))
+        self.act_hist_rename = QtGui.QAction("Umbenennen …", self.history)
+        self.act_hist_rename.setShortcut(QtCore.Qt.Key_F2)
+        self.act_hist_rename.triggered.connect(self.rename_training)
+        self.act_hist_delete = QtGui.QAction("Löschen …", self.history)
+        self.act_hist_delete.setShortcut(QtGui.QKeySequence.Delete)
+        self.act_hist_delete.triggered.connect(self.delete_trainings)
+        buttons = QtWidgets.QHBoxLayout()
+        for a in (self.act_hist_open, self.act_hist_rename, self.act_hist_delete):
+            a.setShortcutContext(QtCore.Qt.WidgetShortcut)
+            self.history.addAction(a)
+            b = QtWidgets.QToolButton()
+            b.setDefaultAction(a)
+            b.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+            buttons.addWidget(b)
+        self.history.setContextMenuPolicy(QtCore.Qt.ActionsContextMenu)
+        self.history.itemSelectionChanged.connect(self._history_selection_changed)
+        self._history_selection_changed()
+        box = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 4)
+        lay.addWidget(self.history, 1)
+        lay.addLayout(buttons)
+        dock.setWidget(box)
         self.addDockWidget(QtCore.Qt.LeftDockWidgetArea, dock)
         dock.setMinimumWidth(340)
         self.history_dock = dock
@@ -313,18 +358,119 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # Verlauf --------------------------------------------------------------
     def _reload_history(self) -> None:
-        rows = self.db.trainings(self.pass_id)
+        rows = self._history_rows = self.db.trainings(self.pass_id)
+        self.history.clearSelection()
         self.history.setRowCount(len(rows))
         for i, r in enumerate(rows):
-            vals = [r.created_at.replace("T", " ")[:16], Path(r.audio_path).name,
+            vals = [r.created_at.replace("T", " ")[:16], r.display_name,
                     fmt(r.best_gap_sd_ms, 1, " ms"), str(r.timing_faults), str(r.tone_faults)]
             for c, v in enumerate(vals):
                 it = QtWidgets.QTableWidgetItem(v)
                 it.setData(QtCore.Qt.UserRole, r.audio_path)
                 it.setData(QtCore.Qt.UserRole + 1, r.id)
-                if c == 2:
+                if c == 1:
+                    it.setToolTip(r.audio_path)
+                elif c == 2:
                     it.setToolTip(r.rating)
                 self.history.setItem(i, c, it)
+            if r.id == self.training_id:
+                self.history.selectRow(i)
+        self._history_selection_changed()
+
+    def _selected_trainings(self) -> list[TrainingRow]:
+        rows = sorted({i.row() for i in self.history.selectionModel().selectedRows()})
+        return [self._history_rows[i] for i in rows]
+
+    def _history_selection_changed(self) -> None:
+        n = len(self.history.selectionModel().selectedRows())
+        self.act_hist_open.setEnabled(n == 1)
+        self.act_hist_rename.setEnabled(n == 1)
+        self.act_hist_delete.setEnabled(n > 0)
+
+    def rename_training(self) -> None:
+        rows = self._selected_trainings()
+        if len(rows) != 1:
+            return
+        title, ok = QtWidgets.QInputDialog.getText(
+            self, "Aufnahme umbenennen", "Name in der Liste (leer = Dateiname):",
+            QtWidgets.QLineEdit.Normal, rows[0].display_name,
+        )
+        if not ok:
+            return
+        title = title.strip()
+        self.db.rename_training(rows[0].id, "" if title == Path(rows[0].audio_path).name else title)
+        self._reload_history()
+        if rows[0].id == self.training_id:
+            self.setWindowTitle(f"Schnalzer Pro – {self._display_name()}")
+
+    @staticmethod
+    def _is_own_recording(path: str) -> bool:
+        """Mit dem Programm aufgenommen (liegt im Aufnahmeordner), also keine importierte Datei."""
+        return Path(path).resolve().parent == recordings_dir().resolve()
+
+    def delete_trainings(self) -> None:
+        rows = self._selected_trainings()
+        if not rows or self._thread is not None:  # während einer Auswertung nicht löschen
+            return
+        ids = {r.id for r in rows}
+        # Nur eigene Aufnahmen, die kein anderer Eintrag mehr braucht, dürfen mit in den Papierkorb
+        files = sorted({r.audio_path for r in rows if self._is_own_recording(r.audio_path)
+                        and Path(r.audio_path).exists() and self.db.audio_references(r.audio_path) <= ids})
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Question)
+        box.setWindowTitle("Aufnahme löschen" if len(rows) == 1 else "Aufnahmen löschen")
+        what = f"„{rows[0].display_name}“" if len(rows) == 1 else f"{len(rows)} Aufnahmen"
+        box.setText(f"{what} mit der Auswertung aus dem Trainingsverlauf löschen?")
+        check = None
+        if files:
+            check = QtWidgets.QCheckBox("Auch die aufgenommene Audiodatei in den Papierkorb verschieben" if len(files) == 1
+                                        else f"Auch {len(files)} aufgenommene Audiodateien in den Papierkorb verschieben")
+            box.setCheckBox(check)
+        else:
+            box.setInformativeText("Die Audiodatei selbst bleibt auf dem Rechner.")
+        yes = box.addButton("Löschen", QtWidgets.QMessageBox.AcceptRole)
+        box.setDefaultButton(box.addButton("Abbrechen", QtWidgets.QMessageBox.RejectRole))
+        box.exec()
+        if box.clickedButton() is yes:
+            self._delete_trainings(rows, files if check is not None and check.isChecked() else [])
+
+    def _delete_trainings(self, rows: list[TrainingRow], files: list[str]) -> None:
+        # Was sich nicht verschieben lässt, bleibt auch in der Liste, sonst findet man es nicht mehr
+        failed = {f for f in files if not move_to_trash(f)}
+        for r in rows:
+            if r.audio_path in failed:
+                continue
+            self.db.delete_training(r.id)
+            if r.id == self.training_id:
+                self._clear_view()
+        self._reload_history()
+        if failed:
+            QtWidgets.QMessageBox.warning(
+                self, "Datei nicht gelöscht",
+                "Diese Dateien ließen sich nicht in den Papierkorb verschieben, vielleicht sind sie noch in einem "
+                "anderen Programm geöffnet:\n" + "\n".join(sorted(failed)))
+        else:
+            self.statusBar().showMessage("Gelöscht.")
+
+    def _clear_view(self) -> None:
+        """Leert die Anzeige, nachdem das geöffnete Training gelöscht wurde."""
+        self.player.stop()
+        self._end_edit_mode(apply=False)
+        self.audio_path = self.result = self.take = self.training_id = self.x = None
+        self.setWindowTitle("Schnalzer Pro")
+        self.take_box.clear()
+        self.wave.set_take(None)
+        self.wave.set_pasch([])
+        self.wave.set_audio(np.zeros(0, dtype=np.float32), self.sr)
+        self.detail.setText(DETAIL_HINT)
+        self._render_take()
+
+    def _display_name(self) -> str:
+        """Name der geöffneten Aufnahme, wie er in der Liste steht."""
+        for r in self._history_rows:
+            if r.id == self.training_id:
+                return r.display_name
+        return Path(self.audio_path).name if self.audio_path else "Aufnahme"
 
     def _open_history_row(self, row: int, col: int) -> None:
         path = self.history.item(row, 0).data(QtCore.Qt.UserRole)
@@ -409,7 +555,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.result = res
         self.x, self.sr = x, sr
         self.training_id = training_id
-        self.setWindowTitle(f"Schnalzer Pro – {Path(path).name}")
         if not keep_view:
             self.wave.set_audio(x, sr)
         self.wave.set_pasch(res.pasch_ranges)
@@ -419,9 +564,11 @@ class MainWindow(QtWidgets.QMainWindow):
             short = t.rating.split(" (")[0]
             self.take_box.addItem(f"{n}: {short} ({t.start:.0f}–{t.end:.0f} s)")
         self.take_box.blockSignals(False)
-        if save and res.takes:
+        # Eigene Aufnahmen auch ohne erkannte Pass auflisten, sonst kann man sie nicht löschen
+        if save and (res.takes or self._is_own_recording(path)):
             self.training_id = self.db.save_training(self.pass_id, path, res)
             self._reload_history()
+        self.setWindowTitle(f"Schnalzer Pro – {self._display_name()}")
         if res.takes:
             self.take_box.setCurrentIndex(0)
             self._take_changed(0)
@@ -635,17 +782,54 @@ class MainWindow(QtWidgets.QMainWindow):
             self.reanalyse(ranges)
 
     # Zuschneiden -----------------------------------------------------------
+    def _export_default(self, take_no: int) -> str:
+        """Vorschlag für den Dateinamen: neben der Aufnahme, sonst im Aufnahmeordner."""
+        name = self._display_name()
+        if Path(name).suffix.lower() in (".wav", ".mp3", ".flac", ".ogg"):
+            name = Path(name).stem
+        name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .") or "Aufnahme"
+        folder = Path(self.audio_path).parent
+        if not folder.is_dir():
+            folder = recordings_dir()
+        return str(folder / f"{name}_Durchgang{take_no}.wav")
+
     def export_take(self) -> None:
-        if self.x is None or not self.result or not self.result.take_ranges:
+        if self.x is None:
+            QtWidgets.QMessageBox.information(
+                self, "Keine Aufnahme geladen", "Bitte zuerst eine Aufnahme öffnen oder aufnehmen.")
+            return
+        if not self.result or not self.result.take_ranges:
+            QtWidgets.QMessageBox.information(
+                self, "Kein Durchgang vorhanden",
+                "In dieser Aufnahme wurde kein Durchgang erkannt. Mit „Durchgänge anpassen“ kannst du ihn selbst "
+                "markieren und danach speichern.")
             return
         idx = max(0, self.take_box.currentIndex())
         a, b = self.result.take_ranges[idx]
-        stem = Path(self.audio_path).stem if self.audio_path else "Aufnahme"
-        default = str(Path(self.audio_path).with_name(f"{stem}_Durchgang{idx + 1}.wav")) if self.audio_path else ""
-        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Durchgang speichern", default, "WAV (*.wav)")
-        if path:
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "Durchgang speichern", self._export_default(idx + 1), "WAV (*.wav)")
+        if not path:
+            return
+        if not path.lower().endswith(".wav"):
+            path += ".wav"
+        if self.audio_path and Path(path).resolve() == Path(self.audio_path).resolve():
+            QtWidgets.QMessageBox.warning(
+                self, "Anderen Namen wählen", "Das würde die ganze Aufnahme mit dem einen Durchgang überschreiben.")
+            return
+        try:
             sf.write(path, self.x[int(a * self.sr): int(b * self.sr)], self.sr, subtype="PCM_24")
-            self.statusBar().showMessage(f"Durchgang {idx + 1} gespeichert: {path}")
+        except (OSError, RuntimeError) as e:  # soundfile meldet Schreibfehler als RuntimeError
+            QtWidgets.QMessageBox.critical(
+                self, "Speichern nicht möglich", f"{path}\n\n{e}\n\nBitte einen anderen Ordner wählen.")
+            return
+        self.statusBar().showMessage(f"Durchgang {idx + 1} gespeichert: {path}")
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Information, "Durchgang gespeichert",
+                                    f"Durchgang {idx + 1} wurde gespeichert:\n{path}", parent=self)
+        folder = box.addButton("Ordner öffnen", QtWidgets.QMessageBox.ActionRole)
+        box.setDefaultButton(box.addButton(QtWidgets.QMessageBox.Ok))
+        box.exec()
+        if box.clickedButton() is folder:
+            QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(Path(path).parent)))
 
     def closeEvent(self, ev) -> None:
         self.player.stop()
