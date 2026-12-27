@@ -36,3 +36,38 @@ def test_passen_getrennt():
     db.save_training(b, "x.wav", analyze_signal(x, SR))
     assert db.trainings(a) == []
     assert len(db.trainings(b)) == 1
+
+
+def test_training_umbenennen():
+    db = Database(":memory:")
+    pid = db.ensure_pass(DEFAULT_PASS)
+    x, _ = make_pass()
+    res = analyze_signal(x, SR)
+    tid = db.save_training(pid, "x.wav", res)
+    assert db.trainings(pid)[0].display_name == "x.wav"
+    db.rename_training(tid, "  Probe am Montag ")
+    assert db.trainings(pid)[0].display_name == "Probe am Montag"
+    db.rename_training(tid, "")
+    assert db.trainings(pid)[0].display_name == "x.wav"
+    other = db.save_training(db.ensure_pass("Ainring VI"), "x.wav", res)
+    assert db.audio_references("x.wav") == {tid, other}
+
+
+def test_datenbank_aus_version_1_0_wird_erweitert(tmp_path):
+    import sqlite3
+
+    from schnalzer.storage.db import SCHEMA
+
+    con = sqlite3.connect(tmp_path / "alt.db")
+    con.executescript(SCHEMA)
+    con.execute("ALTER TABLE training ADD COLUMN take_ranges TEXT")
+    con.execute("INSERT INTO pass VALUES (1, 'Anthering IV')")
+    con.execute("INSERT INTO training (pass_id, created_at, audio_path) VALUES (1, '2026-12-24T10:00:00', 'alt.wav')")
+    con.commit()
+    con.close()
+    db = Database(tmp_path / "alt.db")
+    row = db.trainings(1)[0]
+    assert row.display_name == "alt.wav"
+    db.rename_training(row.id, "Heiligabend")
+    db.close()
+    assert Database(tmp_path / "alt.db").trainings(1)[0].display_name == "Heiligabend"

@@ -71,7 +71,8 @@ schnalzer-pro aufnahme.mp3         # öffnet die Datei gleich beim Start
 * **Durchgänge anpassen**: Das Programm findet Vorlauf, Durchgänge und Pausen selbst.
   Stimmt etwas nicht, die orangen Bereiche verschieben oder in der Breite ziehen,
   „+ Durchgang“ / „– Markierten entfernen“, dann „Übernehmen und neu auswerten“.
-* **Durchgang als WAV speichern**: schneidet den gewählten Durchgang als eigene Datei aus.
+* **Durchgang als WAV speichern**: schneidet den gewählten Durchgang als eigene Datei aus
+  und zeigt danach, wo sie liegt.
 * **Aufnahme öffnen** (Strg+O): WAV, MP3, FLAC oder OGG. Die Auswertung läuft im
   Hintergrund und wird automatisch im Trainingsverlauf der gewählten Pass gespeichert.
 * **Pass / Schnalzer benennen / Neue Pass**: Namen der neun Positionen pflegen. Sie
@@ -88,6 +89,9 @@ schnalzer-pro aufnahme.mp3         # öffnet die Datei gleich beim Start
 * **Einzelanalyse**: je Schnalzer Knaller, Pegel (Ist/Soll), Abstand zum Vordermann,
   Abweichung, Streuung, Fehlerzahlen, darunter „Was muss besser werden?“.
 * **Trainingsverlauf** (links): Doppelklick öffnet ein früheres Training erneut.
+  **Umbenennen** (F2) ändert den Namen in der Liste, nicht die Datei. **Löschen** (Entf)
+  entfernt den Eintrag mit Auswertung; bei eigenen Aufnahmen kann die Audiodatei mit in den
+  Papierkorb, importierte Dateien bleiben immer liegen.
 
 Die Daten liegen lokal in `%APPDATA%\SchnalzerPro\schnalzer.db`. Audiodateien werden
 nicht kopiert, nur ihr Pfad wird gespeichert.

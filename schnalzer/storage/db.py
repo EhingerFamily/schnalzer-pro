@@ -68,6 +68,11 @@ class TrainingRow:
     timing_faults: int
     tone_faults: int
     rating: str
+    title: str = ""  # vom Nutzer vergebener Name, leer = Dateiname
+
+    @property
+    def display_name(self) -> str:
+        return self.title or Path(self.audio_path).name
 
 
 def _json_default(o):
@@ -93,6 +98,9 @@ class Database:
         cols = {r[1] for r in self.con.execute("PRAGMA table_info(training)")}
         if "take_ranges" not in cols:  # ab Version 0.3: von Hand angepasste Durchgänge
             self.con.execute("ALTER TABLE training ADD COLUMN take_ranges TEXT")
+            self.con.commit()
+        if "title" not in cols:  # ab Version 1.1: Aufnahmen umbenennen
+            self.con.execute("ALTER TABLE training ADD COLUMN title TEXT NOT NULL DEFAULT ''")
             self.con.commit()
 
     def close(self) -> None:
@@ -172,12 +180,22 @@ class Database:
             """SELECT t.id, t.created_at, t.audio_path, COUNT(r.take_no), MIN(r.gap_sd_ms),
                       COALESCE(SUM(r.timing_faults), 0), COALESCE(SUM(r.tone_faults), 0),
                       COALESCE((SELECT rating FROM take_result WHERE training_id = t.id
-                                ORDER BY gap_sd_ms LIMIT 1), '')
+                                ORDER BY gap_sd_ms LIMIT 1), ''),
+                      t.title
                FROM training t LEFT JOIN take_result r ON r.training_id = t.id
                WHERE t.pass_id = ? GROUP BY t.id ORDER BY t.created_at DESC, t.id DESC""",
             (pass_id,),
         )
         return [TrainingRow(*r) for r in rows]
+
+    def rename_training(self, training_id: int, title: str) -> None:
+        """Vergibt einen Namen für die Liste, die Audiodatei bleibt unverändert. Leer = wieder der Dateiname."""
+        self.con.execute("UPDATE training SET title = ? WHERE id = ?", (title.strip(), training_id))
+        self.con.commit()
+
+    def audio_references(self, audio_path: str) -> set[int]:
+        """Alle Trainings (in allen Passen), die diese Audiodatei verwenden."""
+        return {r[0] for r in self.con.execute("SELECT id FROM training WHERE audio_path = ?", (str(audio_path),))}
 
     def delete_training(self, training_id: int) -> None:
         self.con.execute("DELETE FROM training WHERE id = ?", (training_id,))

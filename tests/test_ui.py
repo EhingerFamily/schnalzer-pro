@@ -232,3 +232,154 @@ def test_pasch_wird_angezeigt(app, tmp_path):
     assert "Pasch" in w.statusBar().currentMessage()
     assert len(w.wave._pasch_items) == 2
     w.close()
+
+
+@pytest.fixture
+def aufnahmeordner(monkeypatch, tmp_path):
+    from schnalzer.ui import main_window
+
+    d = tmp_path / "Aufnahmen"
+    d.mkdir()
+    monkeypatch.setattr(main_window, "recordings_dir", lambda: d)
+    return d
+
+
+@pytest.fixture
+def fenster(app, aufnahmeordner, tmp_path):
+    """Hauptfenster mit einer importierten Datei und einer eigenen Aufnahme (zuletzt geöffnet)."""
+    from schnalzer.ui.main_window import MainWindow
+    from schnalzer.ui.record_dialog import save_recording
+
+    w = MainWindow(Database(":memory:"))
+    x, _ = make_pass(takes=2)
+    res = analyze_signal(x, SR)
+    w.importiert = save_recording(x, SR, tmp_path)
+    w.aufgenommen = save_recording(x, SR, aufnahmeordner)
+    w.show_result(str(w.importiert), x, SR, res)
+    w.show_result(str(w.aufgenommen), x, SR, res)
+    yield w
+    w.close()
+
+
+def _antworten(monkeypatch, knopf, haken=False):
+    """Beantwortet jedes Meldungsfenster mit ``knopf`` und merkt sich die Texte."""
+    texte = []
+
+    def exec_(box):
+        texte.append(box.text())
+        if box.checkBox() is not None:
+            box.checkBox().setChecked(haken)
+        next(b for b in box.buttons() if knopf in b.text()).click()
+        return 0
+
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", exec_)
+    return texte
+
+
+def test_aufnahme_umbenennen(fenster, monkeypatch):
+    w = fenster
+    assert w._selected_trainings()[0].id == w.training_id  # neue Aufnahme ist gleich markiert
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a, **k: ("Probe: Montag", True))
+    w.act_hist_rename.trigger()
+    assert w._history_rows[0].display_name == "Probe: Montag"
+    assert "Probe: Montag" in w.windowTitle()
+    assert w.aufgenommen.exists()
+    assert w._export_default(1).endswith("Probe_ Montag_Durchgang1.wav")
+
+
+def test_aufnahme_loeschen(fenster, monkeypatch):
+    from schnalzer.ui import main_window
+
+    w = fenster
+    papierkorb = []
+    monkeypatch.setattr(main_window, "move_to_trash", lambda f: papierkorb.append(f) or True)
+    _antworten(monkeypatch, "Abbrechen", haken=True)
+    w.act_hist_delete.trigger()
+    assert w.history.rowCount() == 2 and papierkorb == []
+
+    _antworten(monkeypatch, "Löschen", haken=True)
+    w.act_hist_delete.trigger()
+    assert w.history.rowCount() == 1
+    assert papierkorb == [str(w.aufgenommen)]
+    assert w.x is None and w.training_id is None and w.take is None  # Anzeige ist leer
+
+    w.history.selectRow(0)  # importierte Datei: wird nie angefasst
+    w.act_hist_delete.trigger()
+    assert w.history.rowCount() == 0
+    assert len(papierkorb) == 1 and w.importiert.exists()
+
+
+def test_loeschen_behaelt_eintrag_wenn_datei_gesperrt(fenster, monkeypatch):
+    from schnalzer.ui import main_window
+
+    w = fenster
+    monkeypatch.setattr(main_window, "move_to_trash", lambda f: False)
+    warnungen = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "warning", lambda *a: warnungen.append(a[2]))
+    _antworten(monkeypatch, "Löschen", haken=True)
+    w.act_hist_delete.trigger()
+    assert w.history.rowCount() == 2 and warnungen
+
+
+def test_eigene_aufnahme_ohne_pass_steht_im_verlauf(app, aufnahmeordner):
+    import numpy as np
+
+    from schnalzer.ui.main_window import MainWindow
+
+    w = MainWindow(Database(":memory:"))
+    x = np.zeros(SR * 2, dtype=np.float32)
+    w.show_result(str(aufnahmeordner / "stille.wav"), x, SR, analyze_signal(x, SR))
+    assert w.history.rowCount() == 1
+    w.close()
+
+
+def test_durchgang_als_wav_speichern(fenster, monkeypatch, tmp_path):
+    import soundfile as sf
+
+    w = fenster
+    texte = _antworten(monkeypatch, "OK")
+    ziel = tmp_path / "ausschnitt"  # ohne Endung eingetippt
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a: (str(ziel), ""))
+    w.take_box.setCurrentIndex(1)
+    w.act_export.trigger()
+    a, b = w.result.take_ranges[1]
+    assert sf.info(str(ziel) + ".wav").duration == pytest.approx(b - a, abs=0.01)
+    assert "Durchgang 2 wurde gespeichert" in texte[0]
+
+    vorher = w.aufgenommen.stat().st_size
+    warnungen = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "warning", lambda *a: warnungen.append(a[2]))
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a: (str(w.aufgenommen), ""))
+    w.act_export.trigger()
+    assert warnungen and w.aufgenommen.stat().st_size == vorher
+
+    fehler = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "critical", lambda *a: fehler.append(a[2]))
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *a: (str(tmp_path / "gibtsnicht" / "a.wav"), ""))
+    w.act_export.trigger()
+    assert fehler
+
+
+def test_wav_speichern_ohne_aufnahme_sagt_warum(app, monkeypatch):
+    from schnalzer.ui.main_window import MainWindow
+
+    w = MainWindow(Database(":memory:"))
+    texte = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a: texte.append(a[2]))
+    w.act_export.trigger()
+    assert "zuerst eine Aufnahme" in texte[0]
+    w.close()
+
+
+def test_knaller_bereich_laesst_sich_scrollen(fenster, app):
+    w = fenster
+    w.show()
+    w.resize(1280, 680)
+    w.select_slot(27)
+    for _ in range(5):
+        app.processEvents()
+    assert w.width() == 1280 and w.height() == 680  # passt auf kleine Bildschirme
+    w.detail_scroll.setFixedHeight(48)
+    for _ in range(5):
+        app.processEvents()
+    assert w.detail_scroll.verticalScrollBar().maximum() > 0
