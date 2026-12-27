@@ -383,3 +383,24 @@ def test_knaller_bereich_laesst_sich_scrollen(fenster, app):
     for _ in range(5):
         app.processEvents()
     assert w.detail_scroll.verticalScrollBar().maximum() > 0
+
+
+def test_lautstaerke_reiter(fenster):
+    from schnalzer.evaluation.levels import level_overview
+    from test_levels import RISING, slots
+
+    w = fenster
+    assert w.tabs.tabText(1) == "Lautstärke"
+    assert "steigt nach hinten an" in w.levels.verdict.text()
+    lv = list(RISING)
+    lv[1], lv[7] = lv[7], lv[1]
+    w.db.set_member_names(w.pass_id, ["", "Sepp"] + [""] * 7)
+    for s, neu in zip(w.take.slots, slots(lv)):
+        s.level_db = neu.level_db
+    w._render_take()
+    assert w.levels.table.item(1, 4).text() == "Platz 8"
+    assert "Sepp" in w.levels.verdict.text()
+    assert "Aufstellung prüfen" in w.advice.toPlainText()
+    w.levels.show_levels(level_overview(slots(lv, missing=set(range(1, 10)))), w.names())  # nichts gehört: kein Fehler
+    w._clear_view()
+    assert w.levels.verdict.text() == ""

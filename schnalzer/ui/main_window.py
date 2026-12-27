@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 from pathlib import Path
 
@@ -12,10 +13,12 @@ import soundfile as sf
 
 from ..audio.io import load_audio
 from ..audio.qt_audio import Player
+from ..evaluation.levels import level_overview
 from ..evaluation.rules import Fault, SlotResult, TakeResult
 from ..evaluation.scoring import estimate_score
 from ..pipeline import AnalysisResult, analyze_signal
 from ..storage.db import Database, TrainingRow
+from .levels_view import LevelsView, misplaced_text
 from .record_dialog import recordings_dir
 from .style import COLORS, LABELS, SYMBOLS, fmt, schnalzer_label, slot_color, slot_key
 from .waveform import WaveformView
@@ -251,7 +254,7 @@ class MainWindow(QtWidgets.QMainWindow):
         hh.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
         self.table.verticalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeToContents)
         self.table.itemSelectionChanged.connect(self._table_row_selected)
-        table_box = QtWidgets.QGroupBox("Einzelanalyse je Schnalzer")
+        table_box = QtWidgets.QWidget()
         tbl = QtWidgets.QVBoxLayout(table_box)
         tbl.addWidget(self.table, 3)
 
@@ -266,7 +269,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
         bottom = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
         bottom.addWidget(left)
-        bottom.addWidget(table_box)
+        self.levels = LevelsView()
+        self.tabs = QtWidgets.QTabWidget()
+        self.tabs.addTab(table_box, "Einzelanalyse je Schnalzer")
+        self.tabs.addTab(self.levels, "Lautstärke")
+        bottom.addWidget(self.tabs)
         bottom.setSizes([470, 930])
 
         main = QtWidgets.QSplitter(QtCore.Qt.Vertical)
@@ -620,6 +627,7 @@ class MainWindow(QtWidgets.QMainWindow):
             for tbl in (self.grid, self.table):
                 tbl.clearContents()
             self.advice.clear()
+            self.levels.clear()
             self.notes.setText("")
             return
         present = sum(s.time is not None for s in t.slots)
@@ -664,6 +672,10 @@ class MainWindow(QtWidgets.QMainWindow):
             ok = s.recommendation.endswith("Weiter so.")
             color = COLORS["ok"] if ok else "#24292f"
             advice.append(f"<p style='margin:2px 0; color:{color}'><b>{schnalzer_label(s.position, names)}:</b> {s.recommendation}</p>")
+        levels = level_overview(t.slots)
+        self.levels.show_levels(levels, names)
+        for p in levels.misplaced:
+            advice.append(f"<p style='margin:6px 0 2px 0'><b>Aufstellung prüfen:</b> {html.escape(misplaced_text(p, names))}</p>")
         if t.transition:
             advice.append(f"<p style='margin:6px 0 2px 0'><b>Übergang Nr. 9 → Nr. 1:</b> {t.transition}</p>")
         self.advice.setHtml("".join(advice))
