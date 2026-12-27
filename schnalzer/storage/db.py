@@ -102,6 +102,9 @@ class Database:
         if "title" not in cols:  # ab Version 1.1: Aufnahmen umbenennen
             self.con.execute("ALTER TABLE training ADD COLUMN title TEXT NOT NULL DEFAULT ''")
             self.con.commit()
+        if "persons" not in cols:  # ab Version 1.1: bestätigte Besetzung, leer = automatisch erkennen
+            self.con.execute("ALTER TABLE training ADD COLUMN persons INTEGER")
+            self.con.commit()
 
     def close(self) -> None:
         self.con.close()
@@ -162,6 +165,15 @@ class Database:
         if not row or not row[0]:
             return None
         return [tuple(r) for r in json.loads(row[0])]
+
+    def persons(self, training_id: int) -> int | None:
+        """Vom Nutzer bestätigte Besetzung (8 oder 9), ``None`` = noch nicht festgelegt."""
+        row = self.con.execute("SELECT persons FROM training WHERE id = ?", (training_id,)).fetchone()
+        return row[0] if row else None
+
+    def set_persons(self, training_id: int, persons: int) -> None:
+        self.con.execute("UPDATE training SET persons = ? WHERE id = ?", (persons, training_id))
+        self.con.commit()
 
     def _write_takes(self, tid: int, result) -> None:
         from ..evaluation.rules import Fault

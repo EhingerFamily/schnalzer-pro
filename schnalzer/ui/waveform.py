@@ -116,15 +116,15 @@ class WaveformView(pg.PlotWidget):
             if t is None:
                 continue
             color = slot_color(s)
-            style = QtCore.Qt.DashLine if s.fault == Fault.MISSING else QtCore.Qt.SolidLine
+            style = QtCore.Qt.DashLine if s.fault in (Fault.MISSING, Fault.VACANT) else QtCore.Qt.SolidLine
             line = pg.InfiniteLine(pos=t, angle=90, movable=False, pen=pg.mkPen(color, width=1.5, style=style))
             line.setZValue(5)
             self.addItem(line)
             self._items.append(line)
-            text = f"{s.position}?" if s.uncertain else str(s.position)
+            text = "frei" if s.fault == Fault.VACANT else f"{s.position}?" if s.uncertain else str(s.position)
             lbl = pg.TextItem(text, color=color, anchor=(0.5, 0), fill=pg.mkBrush(255, 255, 255, 200))
             f = QtGui.QFont()
-            f.setBold(s.fault != Fault.OK)
+            f.setBold(s.fault not in (Fault.OK, Fault.VACANT))
             lbl.setFont(f)
             lbl.setPos(t, 1.12)
             lbl.setZValue(10)

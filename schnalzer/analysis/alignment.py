@@ -13,6 +13,9 @@ Gesamtkosten. Kosten entstehen durch
   Zu lange Abstände sind nicht gedeckelt, damit echte Lücken als „fehlt“ erkannt werden,
 * einen leer bleibenden Platz (fehlender Knaller),
 * einen übrig bleibenden Kandidaten (Nachhall, Störgeräusch, Doppelknaller).
+
+Probe zu acht: Der Platz von Nr. 9 bleibt frei, zwischen Nr. 8 und Nr. 1 liegt also etwa der
+doppelte Abstand. Mit ``persons=8`` kostet dieser Platz nichts und wird nie belegt.
 """
 
 from __future__ import annotations
@@ -35,6 +38,8 @@ class AlignmentSettings:
     extra_cost: float = 6.0  # Kosten für einen übrig gebliebenen Kandidaten
     max_missing_in_row: int = 4
     max_extra_in_row: int = 4
+    gap_sigma_s: float = 0.060  # zu acht: Streuung der Abstände zu und nach Nr. 1, der frei in die Lücke schnalzt
+    persons: int = 9  # anwesende Schnalzer; Plätze dahinter bleiben in jeder Runde frei
 
 
 @dataclass
@@ -62,14 +67,20 @@ def align(cracks: list[Crack], interval: float, settings: AlignmentSettings | No
     s = settings or AlignmentSettings()
     K = s.positions * s.rounds
     N = len(cracks)
+    vacant = np.arange(K) % s.positions >= s.persons
+    miss = np.where(vacant, 0.0, s.missing_cost)
+    cum_miss = np.concatenate([[0.0], np.cumsum(miss)])  # Kosten der leeren Plätze [a, b) = cum[b]-cum[a]
     if N == 0:
-        return Alignment([None] * K, [], interval, float(K) * s.missing_cost)
+        return Alignment([None] * K, [], interval, float(cum_miss[K]))
     t = np.array([c.time for c in cracks])
     assign_pen = np.array([s.echo_assign_cost if c.echo_suspect else 0.0 for c in cracks])
     xc = _extra_costs(cracks, s.extra_cost)
     cum_xc = np.concatenate([[0.0], np.cumsum(xc)])  # Summe der Verwerfkosten für [a, b) = cum[b]-cum[a]
     INF = np.inf
     kk = np.arange(K)
+
+    # Ohne den größeren Spielraum würde die Lücke hinter Nr. 1 vermutet, wenn Nr. 1 oft zu früh kommt
+    sigma = np.where((s.persons < s.positions) & (kk % s.positions <= 1), s.gap_sigma_s, s.sigma_s)
 
     best = np.full((N, K), INF)
     prev_i = np.full((N, K), -1, dtype=int)
@@ -78,8 +89,9 @@ def align(cracks: list[Crack], interval: float, settings: AlignmentSettings | No
     for j in range(N):
         # Start: Kandidat j ist der erste zugeordnete, alles davor verworfen
         if j <= s.max_extra_in_row:
-            start = cum_xc[j] + s.missing_cost * kk
+            start = cum_xc[j] + cum_miss[:K]
             start[kk > s.max_missing_in_row] = INF
+            start[vacant] = INF
             start = start + assign_pen[j]
             best[j] = start
         for i in range(max(0, j - 1 - s.max_extra_in_row), j):
@@ -90,10 +102,13 @@ def align(cracks: list[Crack], interval: float, settings: AlignmentSettings | No
                 cand[dk:] = best[i, :-dk] if dk < K else INF
                 if not np.isfinite(cand).any():
                     continue
-                z2 = ((gap - dk * interval) / s.sigma_s) ** 2
+                z2 = ((gap - dk * interval) / sigma) ** 2
                 if gap < dk * interval:
-                    z2 = min(z2, s.short_gap_cap)
-                cost = cand + skip + s.missing_cost * (dk - 1) + z2 + assign_pen[j]
+                    z2 = np.minimum(z2, s.short_gap_cap)
+                between = np.zeros(K)
+                between[dk:] = cum_miss[dk:K] - cum_miss[1 : K - dk + 1]
+                cost = cand + skip + between + z2 + assign_pen[j]
+                cost[vacant] = INF
                 better = cost < best[j]
                 if better.any():
                     best[j, better] = cost[better]
@@ -101,7 +116,7 @@ def align(cracks: list[Crack], interval: float, settings: AlignmentSettings | No
                     prev_k[j, better] = kk[better] - dk
 
     # Ende: verbleibende Plätze fehlen, verbleibende Kandidaten verworfen
-    end_cost = best + s.missing_cost * (K - 1 - kk)[None, :] + (cum_xc[N] - cum_xc[1:])[:, None]
+    end_cost = best + (cum_miss[K] - cum_miss[1:])[None, :] + (cum_xc[N] - cum_xc[1:])[:, None]
     j, k = np.unravel_index(np.argmin(end_cost), end_cost.shape)
     total = float(end_cost[j, k])
 
@@ -113,6 +128,19 @@ def align(cracks: list[Crack], interval: float, settings: AlignmentSettings | No
         j, k = prev_i[j, k], prev_k[j, k]
     extras = [i for i in range(N) if i not in used]
     return Alignment(slots, extras, interval, total)
+
+
+DETECT_MARGIN = 45.0  # so viel günstiger (rund 5 fehlende Knaller) muss die Zuordnung zu acht sein
+
+
+def looks_like_eight(cracks: list[Crack], nine: Alignment, eight: Alignment) -> bool:
+    """Passt ein Durchgang deutlich besser zu acht Schnalzern mit Lücke hinter Nr. 8?
+
+    Der Durchgang muss mit Nr. 1 beginnen. Sonst sähe ein durchgehend unhörbarer Schnalzer
+    in der Mitte wie eine verschobene Pass zu acht aus. Ein durchgehend unhörbarer Neunter
+    ist nicht zu unterscheiden, deshalb fragt das Programm nach.
+    """
+    return bool(cracks) and eight.slots[0] is not None and eight.cost + DETECT_MARGIN < nine.cost
 
 
 def refine_phase(cracks: list[Crack], al: Alignment, positions: int = 9, margin: float = 0.1) -> tuple[Alignment, int]:

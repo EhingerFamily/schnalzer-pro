@@ -88,6 +88,13 @@ schnalzer-pro aufnahme.mp3         # öffnet die Datei gleich beim Start
 * **Raster** 11 Runden × 9 Schnalzer: Klick auf ein Feld springt in der Wellenform dorthin.
 * **Einzelanalyse**: je Schnalzer Knaller, Pegel (Ist/Soll), Abstand zum Vordermann,
   Abweichung, Streuung, Fehlerzahlen, darunter „Was muss besser werden?“.
+* **Lautstärke** (Reiter neben der Einzelanalyse): Mittelwert der 11 Runden je Schnalzer als
+  Tabelle und Diagramm, dazu die ansteigende Soll-Linie. Fällt jemand deutlich aus der Reihe,
+  steht dort, auf welchen Platz die Lautstärke eher passt.
+* **Probe zu acht**: Fehlt in fast jeder Runde der Knall hinter Nr. 8, fragt das Programm, ob nur
+  8 Schnalzer da waren. Unter **Besetzung** lässt sich das jederzeit umstellen. Zu acht zählt
+  Platz 9 nicht als Tonfehler, zwischen Nr. 8 und Nr. 1 gilt der doppelte Abstand als Soll, und
+  es gibt keine Punkteschätzung.
 * **Trainingsverlauf** (links): Doppelklick öffnet ein früheres Training erneut.
   **Umbenennen** (F2) ändert den Namen in der Liste, nicht die Datei. **Löschen** (Entf)
   entfernt den Eintrag mit Auswertung; bei eigenen Aufnahmen kann die Audiodatei mit in den

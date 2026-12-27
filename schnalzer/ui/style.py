@@ -11,6 +11,7 @@ COLORS = {
     Fault.LATE: "#cf222e",  # rot: zu spät
     Fault.WEAK: "#8250df",  # violett: zu leise
     Fault.MISSING: "#6e7781",  # grau: fehlt
+    Fault.VACANT: "#afb8c1",  # hellgrau: Platz frei
     "uncertain": "#bf8700",
 }
 
@@ -21,9 +22,11 @@ LABELS = {
     Fault.LATE: "zu spät",
     Fault.WEAK: "zu leise",
     Fault.MISSING: "fehlt",
+    Fault.VACANT: "nicht besetzt",
 }
 
-SYMBOLS = {Fault.OK: "·", Fault.EARLY: "F", Fault.LATE: "S", Fault.MISSING: "X", Fault.WEAK: "L"}
+SYMBOLS = {Fault.OK: "·", Fault.EARLY: "F", Fault.LATE: "S", Fault.MISSING: "X", Fault.WEAK: "L",
+           Fault.VACANT: "–"}
 
 
 def slot_key(s: SlotResult):

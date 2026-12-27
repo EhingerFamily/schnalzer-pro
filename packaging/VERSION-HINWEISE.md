@@ -1,5 +1,13 @@
 **Schnalzer Pro** wertet Aufnahmen vom Schnalzen aus: Wer war zu früh, zu spät oder zu leise, und was muss besser werden?
 
+## Neu in Version 1.1
+
+- Aufnahmen im Trainingsverlauf umbenennen und löschen
+- Reiter „Lautstärke“: Mittelwert je Schnalzer als Tabelle und Diagramm, mit Hinweis, wenn jemand an der falschen Position stehen könnte
+- Proben mit nur 8 Schnalzern werden erkannt und passend bewertet
+- „Durchgang als WAV speichern“ zeigt immer, was passiert ist
+- Bildlaufleiste im Bereich „Knaller“, Fenster passt auf kleinere Bildschirme
+
 ## Herunterladen und starten
 
 1. Unten unter „Assets“ auf **SchnalzerPro.exe** klicken. Das Programm läuft unter Windows 10 und 11 und muss nicht installiert werden.

@@ -12,7 +12,8 @@ from .evaluation.rules import Fault
 from .evaluation.scoring import estimate_score
 from .pipeline import analyze_file
 
-SYMBOL = {Fault.OK: "·", Fault.EARLY: "F", Fault.LATE: "S", Fault.MISSING: "X", Fault.WEAK: "L"}
+SYMBOL = {Fault.OK: "·", Fault.EARLY: "F", Fault.LATE: "S", Fault.MISSING: "X", Fault.WEAK: "L",
+          Fault.VACANT: "-"}
 
 
 def _fmt(v, nd=0, unit=""):
@@ -23,9 +24,11 @@ def print_report(path: str, res) -> None:
     print(f"Datei: {path}  ({res.duration_s:.1f} s, {len(res.takes)} Durchgang/Durchgänge)")
     for a, b in res.pasch_ranges:
         print(f"Pasch bei {a:.1f}–{b:.1f} s erkannt, wird nicht bewertet.")
+    if res.persons != 9:
+        print(f"Auswertung für {res.persons} Schnalzer{' (automatisch erkannt)' if res.persons_detected else ''}, Platz 9 ist frei.")
     for n, t in enumerate(res.takes, 1):
         present = sum(s.time is not None for s in t.slots)
-        print(f"\n=== Durchgang {n}: {t.start:.2f}–{t.end:.2f} s, {present}/99 Knaller zugeordnet ===")
+        print(f"\n=== Durchgang {n}: {t.start:.2f}–{t.end:.2f} s, {present}/{t.expected_cracks} Knaller zugeordnet ===")
         print(f"Soll-Abstand {t.interval_ms:.0f} ms | Streuung der Abstände {t.gap_sd_ms:.1f} ms | "
               f"{t.within_hint_pct:.0f} % der Knaller innerhalb ±15 ms")
         print(f"Einschätzung: {t.rating}")
@@ -65,8 +68,9 @@ def main(argv: list[str] | None = None) -> int:
     a = sub.add_parser("analyse", help="Aufnahme auswerten")
     a.add_argument("datei")
     a.add_argument("--json", help="Ergebnis zusätzlich als JSON speichern")
+    a.add_argument("--schnalzer", type=int, choices=(8, 9), help="Besetzung vorgeben (sonst automatisch erkannt)")
     args = ap.parse_args(argv)
-    res = analyze_file(args.datei)
+    res = analyze_file(args.datei, persons=args.schnalzer)
     print_report(args.datei, res)
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:

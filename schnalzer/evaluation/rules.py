@@ -23,6 +23,10 @@ an seinem eigenen Takt gemessen: Abstand zu seinem Knall der Runde davor
 (Rundenabstand) und Abweichung von einer Geraden durch seine eigenen Knaller der
 Nachbarrunden. Dieselbe Schuldregel wie oben gilt, nur mit diesen beiden Werten.
 Der Übergang Nr. 9 -> Nr. 1 zählt nicht als Fehler von Nr. 1.
+
+Probe zu acht (``persons=8``): Platz 9 ist in jeder Runde „nicht besetzt“ und kein Tonfehler.
+Zwischen Nr. 8 und Nr. 1 gilt der doppelte Abstand als Soll. Ob Nr. 1 zu früh in die Lücke
+schnalzt oder zu spät kommt, steht wie beim Übergang 9 -> 1 in der eigenen Zeile.
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ class Fault(str, Enum):
     LATE = "zu spät"
     MISSING = "fehlt"
     WEAK = "zu leise"
+    VACANT = "nicht besetzt"  # Probe zu acht: Platz des Neunten
 
 
 @dataclass
@@ -110,6 +115,11 @@ class TakeResult:
     notes: list[str] = field(default_factory=list)
     transition: str | None = None  # Bewertung des Übergangs Nr. 9 -> Nr. 1, nur wenn auffällig
     transition_dev_ms: list[tuple[int, float]] = field(default_factory=list)  # (Runde, Abweichung) je Übergang
+    persons: int = 9  # anwesende Schnalzer
+
+    @property
+    def expected_cracks(self) -> int:
+        return sum(s.fault != Fault.VACANT for s in self.slots)
 
 
 TRANSITION_MS = 60.0  # einzelner Übergang deutlich daneben
@@ -117,7 +127,8 @@ TRANSITION_MEAN_MS = 45.0  # Übergang im Schnitt deutlich daneben
 TRANSITION_TREND_MS = 25.0  # ab hier gilt die Ursache als Tempo bzw. Abstände
 
 
-def _transition(slots: list["SlotResult"], step: np.ndarray, th: "Thresholds", positions: int) -> tuple[str | None, list[tuple[int, float]]]:
+def _transition(slots: list["SlotResult"], step: np.ndarray, th: "Thresholds", positions: int,
+                persons: int = 9) -> tuple[str | None, list[tuple[int, float]]]:
     """Übergang Nr. 9 -> Nr. 1: Lücke oder zu knapp, keinem einzelnen Schnalzer angelastet.
 
     Nr. 1 gibt den Takt vor, Nr. 2 bis 9 reihen sich mit ihren Abständen ein. Passt die
@@ -127,7 +138,7 @@ def _transition(slots: list["SlotResult"], step: np.ndarray, th: "Thresholds", p
     devs: list[tuple[int, float]] = []
     for s in slots:
         if s.position == 1 and s.slot > 0 and s.gap_prev_ms is not None and not np.isnan(step[s.slot]):
-            devs.append((s.round, s.gap_prev_ms - step[s.slot] * 1000))
+            devs.append((s.round, s.gap_prev_ms - (positions - persons + 1) * step[s.slot] * 1000))
     if len(devs) < 3:
         return None, devs
     d = np.array([v for _, v in devs])
@@ -141,21 +152,24 @@ def _transition(slots: list["SlotResult"], step: np.ndarray, th: "Thresholds", p
         return None, devs
     parts = []
     if gaps:
-        parts.append(f"{len(gaps)}× Lücke (Runde {', '.join(map(str, gaps))})")
+        parts.append(f"{len(gaps)}× {'Lücke' if persons == positions else 'Lücke zu groß'} (Runde {', '.join(map(str, gaps))})")
     if tight:
         parts.append(f"{len(tight)}× zu knapp (Runde {', '.join(map(str, tight))})")
     text = (", ".join(parts) + ". ") if parts else ""
-    if mean >= TRANSITION_TREND_MS:
+    if persons < positions and abs(mean) >= TRANSITION_TREND_MS:
+        text += (f"Nr. 1 kommt im Schnitt {abs(mean):.0f} ms zu {'spät' if mean > 0 else 'früh'}. Die Lücke soll so lang sein, "
+                 "als würde Nr. 9 mitschnalzen, also zwei Abstände.")
+    elif mean >= TRANSITION_TREND_MS:
         text += (f"Im Schnitt {mean:.0f} ms zu lang. Die Runde von Nr. 1 ist länger als neun Abstände: "
                  "entweder das Tempo insgesamt etwas anziehen oder die Abstände zwischen den Schnalzern etwas weiter machen.")
     elif mean <= -TRANSITION_TREND_MS:
         text += (f"Im Schnitt {abs(mean):.0f} ms zu knapp. Die Runde von Nr. 1 ist kürzer als neun Abstände: "
                  "entweder das Tempo insgesamt etwas ruhiger nehmen oder die Abstände zwischen den Schnalzern enger machen.")
     else:
-        nine = {s.round: s for s in slots if s.position == positions}
+        nine = {s.round: s for s in slots if s.position == persons}
         late9 = [r for r in gaps + tight if (n := nine.get(r - 1)) is not None and n.fault in (Fault.EARLY, Fault.LATE)]
         text += "Im Schnitt passt der Übergang, es sind einzelne Runden"
-        text += (", meist weil Nr. 9 davor schon daneben lag." if late9 else ". Auf einen gleichmäßigen Anschluss von Nr. 9 an Nr. 1 achten.")
+        text += (f", meist weil Nr. {persons} davor schon daneben lag." if late9 else f". Auf einen gleichmäßigen Anschluss von Nr. {persons} an Nr. 1 achten.")
     return text, devs
 
 
@@ -282,7 +296,7 @@ def _rating(gap_sd: float, within: float) -> str:
 
 
 def evaluate_take(
-    cracks: list[Crack], alignment: Alignment, th: Thresholds | None = None, positions: int = 9
+    cracks: list[Crack], alignment: Alignment, th: Thresholds | None = None, positions: int = 9, persons: int = 9
 ) -> TakeResult:
     th = th or Thresholds()
     K = len(alignment.slots)
@@ -298,12 +312,17 @@ def evaluate_take(
         ci = alignment.slots[k]
         p, r = int(pos[k]), k // positions + 1
         e_lvl = float(level_exp[p - 1])
+        if p > persons:
+            slots.append(SlotResult(k, p, r, None, None if np.isnan(exp_t[k]) else float(exp_t[k]),
+                                    None, None, None, None, None, None, Fault.VACANT, False, False))
+            continue
         if ci is None:
             slots.append(SlotResult(k, p, r, None, None if np.isnan(exp_t[k]) else float(exp_t[k]),
                                     None, None, None, None, None, e_lvl, Fault.MISSING, False, False))
             continue
         c = cracks[ci]
-        gap = None if k == 0 or np.isnan(times[k - 1]) else (c.time - times[k - 1]) * 1000
+        ahead = k - 1 if p > 1 else k - 1 - (positions - persons)  # Vordermann, über einen freien Platz hinweg
+        gap = None if ahead < 0 or np.isnan(times[ahead]) else (c.time - times[ahead]) * 1000
         round_gap = None
         if p == 1:
             # Taktgeber: nur am eigenen Takt messen, erster Knall ist der Startpunkt
@@ -333,7 +352,7 @@ def evaluate_take(
                                 round_gap))
 
     summaries: list[SchnalzerSummary] = []
-    for p in range(1, positions + 1):
+    for p in range(1, persons + 1):
         mine = [s for s in slots if s.position == p]
         devs = np.array([s.deviation_ms for s in mine if s.deviation_ms is not None])
         gaps = np.array([s.gap_prev_ms for s in mine if s.gap_prev_ms is not None])
@@ -355,7 +374,10 @@ def evaluate_take(
             expected_level_db=float(level_exp[p - 1]), recommendation=_recommend(p, st, th),
         ))
 
-    all_gaps = np.array([s.gap_prev_ms for s in slots if s.gap_prev_ms is not None])
+    # Zu acht ist der Abstand über die Lücke doppelt so lang: für die Streuung auf einen Abstand umrechnen
+    spare = (positions - persons) * np.nan_to_num(step, nan=alignment.interval) * 1000
+    all_gaps = np.array([s.gap_prev_ms - (spare[s.slot] if s.position == 1 else 0.0)
+                         for s in slots if s.gap_prev_ms is not None])
     all_dev = np.array([s.deviation_ms for s in slots if s.deviation_ms is not None])
     gap_sd = float(all_gaps.std()) if len(all_gaps) else float("nan")
     within = float((np.abs(all_dev) < th.hint_ms).mean() * 100) if len(all_dev) else 0.0
@@ -375,7 +397,7 @@ def evaluate_take(
     if n_clip:
         notes.append(f"{n_clip} Knaller übersteuert. Aufnahmepegel senken oder Mikrofon weiter weg stellen; Pegelwerte dieser Knaller sind zu niedrig gemessen.")
     present = [cracks[i] for i in alignment.slots if i is not None]
-    trans, trans_devs = _transition(slots, step, th, positions)
+    trans, trans_devs = _transition(slots, step, th, positions, persons)
     return TakeResult(
         start=present[0].time if present else 0.0,
         end=present[-1].time if present else 0.0,
@@ -383,5 +405,5 @@ def evaluate_take(
         slots=slots, schnalzer=summaries,
         extras=extras, echoes=echoes,
         gap_sd_ms=gap_sd, within_hint_pct=within, rating=_rating(gap_sd, within), notes=notes,
-        transition=trans, transition_dev_ms=trans_devs,
+        transition=trans, transition_dev_ms=trans_devs, persons=persons,
     )
