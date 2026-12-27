@@ -69,11 +69,12 @@ def estimate_score(takes: list[TakeResult]) -> ScoreEstimate | None:
     """Schätzung für einen oder mehrere Durchgänge derselben Pass.
 
     Mehrere Durchgänge werden gemittelt. Unvollständige Durchgänge zählen nicht;
-    bleibt keiner übrig, gibt es keine Schätzung (``None``).
+    bleibt keiner übrig, gibt es keine Schätzung (``None``). Auch zu acht gibt es keine, denn
+    der Maßstab beruht auf Passen mit neun Schnalzern.
     """
     from . import referenz_2026 as ref
 
-    rows = [take_features(t) for t in takes if sum(s.time is not None for s in t.slots) >= MIN_CRACKS]
+    rows = [take_features(t) for t in takes if sum(s.time is not None for s in t.slots) >= MIN_CRACKS and t.persons == 9]
     if not rows:
         return None
     F = np.array(rows)

@@ -23,7 +23,7 @@ def verdict_lines(o: LevelOverview, names: list[str]) -> list[str]:
     """Einschätzung in Worten: wer fällt aus der Reihe, steigt die Lautstärke an, sind die Werte brauchbar?"""
     lines = [misplaced_text(p, names) for p in o.misplaced]
     if o.flat:
-        lines.append("Die Lautstärke steigt von Nr. 1 bis Nr. 9 insgesamt kaum an.")
+        lines.append(f"Die Lautstärke steigt von Nr. 1 bis Nr. {o.positions[-1].position} insgesamt kaum an.")
     elif o.slope_db is not None and not lines:
         lines.append(f"Die Lautstärke steigt nach hinten an, im Schnitt {o.slope_db:.1f} dB je Platz. "
                      "Niemand fällt deutlich aus der Reihe.")
@@ -84,7 +84,7 @@ class LevelsView(QtWidgets.QWidget):
         split.addWidget(self.table)
         split.addWidget(chart)
         split.setSizes([500, 430])
-        hint = QtWidgets.QLabel("Vergleichbar nur, wenn das Mikrofon von allen neun etwa gleich weit weg steht.")
+        hint = QtWidgets.QLabel("Vergleichbar nur, wenn das Mikrofon von allen etwa gleich weit weg steht.")
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color:{MUTED}")
         lay = QtWidgets.QVBoxLayout(self)
@@ -115,6 +115,8 @@ class LevelsView(QtWidgets.QWidget):
                     it.setFont(f)
                     it.setForeground(QtGui.QColor(WARN))
                 self.table.setItem(i, c, it)
+        for i in range(len(o.positions), 9):  # Probe zu acht
+            self.table.setItem(i, 0, QtWidgets.QTableWidgetItem(f"Nr. {i + 1} · frei"))
         self._draw(o, names)
 
     def _draw(self, o: LevelOverview, names: list[str]) -> None:

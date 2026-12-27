@@ -130,6 +130,14 @@ Je Schnalzer wird der Pegel seiner gehörten Knaller eines Durchgangs gemittelt 
 
 Der Hinweis „passt eher auf Platz …“ erscheint, wenn die Reihenfolge mit mindestens zwei anderen Schnalzern nicht stimmt, jeweils um mindestens 4 dB und um mehr als die doppelte Unsicherheit der Mittelwerte. Vorgeschlagen wird der Platz, an dem der Schnalzer am wenigsten aus der Reihe fällt. Bei weniger als 6 gehörten oder mehr als 2 übersteuerten Knallern gibt es keinen Hinweis. Geprüft an 22 Durchgängen von 11 Aufnahmen: kein Hinweis bei den drei Erstplatzierten, vier Hinweise insgesamt (Anthering IV, Bergheim I zweimal, Gois III). Ob diese vier wirklich falsch standen, ist nicht bekannt; ein ungünstiger Mikrofonstandort sieht genauso aus.
 
+## Probe mit acht Schnalzern
+
+Zu acht bleibt der Platz von Nr. 9 frei, zwischen Nr. 8 und Nr. 1 liegt etwa der doppelte Abstand. Jeder Durchgang wird zweimal zugeordnet: mit neun Schnalzern und mit einem freien Platz 9, der nichts kostet und nie belegt wird. Ist die Zuordnung zu acht deutlich günstiger (Differenz über 45, das entspricht fünf fehlenden Knallern) und beginnt sie mit Nr. 1, spricht der Durchgang für acht. Entscheidend ist die Mehrheit der Durchgänge einer Aufnahme. Das Programm fragt danach nach, weil ein durchgehend unhörbarer Neunter genauso aussieht.
+
+Geprüft an 11 Aufnahmen zu neunt: keine wurde fälschlich als Probe zu acht erkannt. Wurden in denselben Aufnahmen die Knaller von Nr. 9 stummgeschaltet, erkannte das Programm 10 von 11; bei der elften (Loig I) blieb jeweils ein Vorimpuls stehen. Eine echte Aufnahme zu acht lag noch nicht vor.
+
+Zu acht ist Platz 9 „nicht besetzt“ und kein Tonfehler. Die Lücke wird wie der Übergang Nr. 9 → Nr. 1 in einer eigenen Zeile bewertet, mit zwei Abständen als Soll. In die Streuung geht sie als einfacher Abstand ein. Die Punkteschätzung entfällt.
+
 ## Pasch
 
 Bei den Gemeinde-Preisschnalzen folgt nach den zwei Wertungsdurchgängen der Pasch. Dabei knallen alle gemeinsam in Gruppen. Das Programm hört deshalb nur wenige Ereignisse, die durch Pausen getrennt sind, und es gibt keine Reihenfolge 1 bis 9. Ein Teil gilt als Pasch, wenn er mindestens 5 Gruppen mit Pausen ab 350 ms hat und höchstens 115 Ereignisse. Bei den Pasch-Beispielen 2026 (Ainring, Wals, Waging) waren es 5 bis 13 Gruppen bei 30 bis 75 Ereignissen. Normale Durchgänge haben 1 bis 4 Gruppen bei über 90 Ereignissen. Der Pasch wird in der Wellenform grau hinterlegt, aber nicht bewertet und nicht in die Punkteschätzung einbezogen.

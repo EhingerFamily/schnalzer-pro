@@ -37,11 +37,13 @@ class AnalysisWorker(QtCore.QObject):
     finished = QtCore.Signal(object, object, int, object)  # pfad, signal, rate, ergebnis
     failed = QtCore.Signal(str, str)
 
-    def __init__(self, path: str, take_ranges=None, x: np.ndarray | None = None, sr: int | None = None):
+    def __init__(self, path: str, take_ranges=None, x: np.ndarray | None = None, sr: int | None = None,
+                 persons: int | None = None):
         super().__init__()
         self.path = path
         self.take_ranges = take_ranges
         self.x, self.sr = x, sr
+        self.persons = persons
 
     @QtCore.Slot()
     def run(self) -> None:
@@ -50,7 +52,7 @@ class AnalysisWorker(QtCore.QObject):
                 x, sr = load_audio(self.path)
             else:
                 x, sr = self.x, self.sr
-            res = analyze_signal(x, sr, take_ranges=self.take_ranges)
+            res = analyze_signal(x, sr, take_ranges=self.take_ranges, persons=self.persons)
             self.finished.emit(self.path, x, sr, res)
         except Exception as e:  # noqa: BLE001 - jeder Fehler soll im Fenster ankommen
             self.failed.emit(self.path, str(e))
@@ -90,6 +92,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._save_next = True
         self._pending_training: int | None = None
         self._reanalysing = False
+        self._new_ranges: list[tuple[float, float]] | None = None  # von Hand gesetzte Durchgänge beim Neuauswerten
+        self._persons: int | None = None  # bestätigte Besetzung, None = automatisch erkennen
+        self._ask_persons = False
         self.training_id: int | None = None
         self._history_rows: list[TrainingRow] = []
         self.x: np.ndarray | None = None
@@ -131,6 +136,18 @@ class MainWindow(QtWidgets.QMainWindow):
         self.take_box.setMinimumWidth(130)
         self.take_box.currentIndexChanged.connect(self._take_changed)
         tb.addWidget(self.take_box)
+        tb.addSeparator()
+        tb.addWidget(QtWidgets.QLabel(" Besetzung: "))
+        self.persons_box = QtWidgets.QComboBox()
+        for n in (9, 8):
+            self.persons_box.addItem(f"{n} Schnalzer", n)
+        self.persons_box.setToolTip(
+            "Probe zu acht: Der Platz von Nr. 9 bleibt frei, zwischen Nr. 8 und Nr. 1 gilt der doppelte Abstand.\n"
+            "Das Programm erkennt das selbst, hier kannst du es umstellen."
+        )
+        self.persons_box.setEnabled(False)
+        self.persons_box.activated.connect(lambda: self.set_persons(int(self.persons_box.currentData())))
+        tb.addWidget(self.persons_box)
         tb.addSeparator()
         a = QtGui.QAction("Ganzer Durchgang", self)
         a.triggered.connect(lambda: self.wave.zoom_take())
@@ -194,7 +211,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.wave.setMinimumHeight(170)
 
         legend = QtWidgets.QLabel(
-            "  ".join(f'<span style="color:{COLORS[k]}">■</span> {LABELS[k]}' for k in LABELS)
+            "  ".join(f'<span style="color:{COLORS[k]}">■</span> {LABELS[k]}' for k in LABELS if k != Fault.VACANT)
             + '  &nbsp; <b>?</b> unsicher &nbsp; · · · nicht zugeordnet &nbsp;&nbsp; Mausrad: Zoom, Ziehen: schieben, Klick: Details'
         )
         # Ohne dies gibt die Legende eine Mindestbreite vor, die auf kleinen Bildschirmen zu groß ist
@@ -464,6 +481,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.player.stop()
         self._end_edit_mode(apply=False)
         self.audio_path = self.result = self.take = self.training_id = self.x = None
+        self._persons = None
+        self.persons_box.setCurrentIndex(0)
+        self.persons_box.setEnabled(False)
         self.setWindowTitle("Schnalzer Pro")
         self.take_box.clear()
         self.wave.set_take(None)
@@ -500,19 +520,53 @@ class MainWindow(QtWidgets.QMainWindow):
         self._save_next = save
         self._pending_training = training_id
         self._reanalysing = False
-        self._start_worker(AnalysisWorker(path, take_ranges), f"Analysiere {Path(path).name} …")
+        self._persons = self.db.persons(training_id) if training_id is not None else None
+        self._start_worker(AnalysisWorker(path, take_ranges, persons=self._persons), f"Analysiere {Path(path).name} …")
 
     def reanalyse(self, take_ranges) -> None:
-        """Neu auswerten mit von Hand festgelegten Durchgängen (ohne die Datei neu zu laden)."""
+        """Neu auswerten, ohne die Datei neu zu laden. ``take_ranges=None``: Durchgänge selbst suchen."""
         if self._thread is not None or self.x is None:
             return
         self.player.stop()
         self._reanalysing = True
-        self._start_worker(AnalysisWorker(self.audio_path, take_ranges, self.x, self.sr), "Werte die Durchgänge neu aus …")
+        self._new_ranges = take_ranges
+        self._start_worker(AnalysisWorker(self.audio_path, take_ranges, self.x, self.sr, self._persons), "Werte die Durchgänge neu aus …")
+
+    def set_persons(self, persons: int) -> None:
+        """Besetzung festlegen und merken. Weicht sie von der Auswertung ab, wird neu ausgewertet."""
+        if self._thread is not None or self.result is None:
+            return
+        self._persons = persons
+        ranges = None
+        if self.training_id is not None:
+            self.db.set_persons(self.training_id, persons)
+            ranges = self.db.take_ranges(self.training_id)
+        if persons != self.result.persons:
+            self.reanalyse(ranges)
+        elif self.training_id is not None:
+            self.db.update_training(self.training_id, self.result, ranges)
+            self._reload_history()
+
+    def _confirm_eight(self) -> None:
+        box = QtWidgets.QMessageBox(self)
+        box.setIcon(QtWidgets.QMessageBox.Question)
+        box.setWindowTitle("Nur 8 Schnalzer?")
+        box.setText("Vermutlich haben hier nur 8 Schnalzer geschnalzt. Stimmt das?")
+        box.setInformativeText(
+            "Hinter Nr. 8 ist in fast jeder Runde eine Lücke. War Nr. 9 dabei, aber nicht zu hören, wähle 9 Schnalzer.")
+        eight = box.addButton("Ja, 8 Schnalzer", QtWidgets.QMessageBox.YesRole)
+        nine = box.addButton("Nein, 9 Schnalzer", QtWidgets.QMessageBox.NoRole)
+        box.setDefaultButton(eight)
+        box.exec()
+        if box.clickedButton() is nine:
+            self.set_persons(9)
+        elif box.clickedButton() is eight:
+            self.set_persons(8)
 
     def _start_worker(self, worker: AnalysisWorker, message: str) -> None:
         self.statusBar().showMessage(message)
         self.act_open.setEnabled(False)
+        self.persons_box.setEnabled(False)
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         self._thread = QtCore.QThread(self)
         self._worker = worker
@@ -531,16 +585,23 @@ class MainWindow(QtWidgets.QMainWindow):
         self._thread.deleteLater()
         self._worker.deleteLater()
         self._thread = None
+        self.persons_box.setEnabled(self.result is not None)
+        if self._ask_persons:  # erst jetzt, denn „Nein“ startet eine neue Auswertung
+            self._ask_persons = False
+            self._confirm_eight()
 
     def _analysis_failed(self, path: str, msg: str) -> None:
         self.statusBar().showMessage("Analyse fehlgeschlagen.")
         QtWidgets.QMessageBox.critical(self, "Analyse fehlgeschlagen", f"{Path(path).name}:\n{msg}")
 
     def _analysis_done(self, path: str, x: np.ndarray, sr: int, res: AnalysisResult) -> None:
+        self._ask_persons = res.persons == 8 and res.persons_detected
         if self._reanalysing:
-            ranges = res.take_ranges
+            ranges = None if self._new_ranges is None else res.take_ranges
             if self.training_id is None:
                 self.training_id = self.db.save_training(self.pass_id, path, res)
+                if self._persons is not None:
+                    self.db.set_persons(self.training_id, self._persons)
             self.db.update_training(self.training_id, res, ranges)
             self._reload_history()
             self.show_result(path, x, sr, res, save=False, training_id=self.training_id, keep_view=True)
@@ -562,6 +623,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.result = res
         self.x, self.sr = x, sr
         self.training_id = training_id
+        self.persons_box.setCurrentIndex(self.persons_box.findData(res.persons))
+        self.persons_box.setEnabled(self._thread is None)
         if not keep_view:
             self.wave.set_audio(x, sr)
         self.wave.set_pasch(res.pasch_ranges)
@@ -605,6 +668,9 @@ class MainWindow(QtWidgets.QMainWindow):
         gewertet und so ist sie am genauesten. Der gewählte Durchgang steht klein darunter.
         """
         takes = self.result.takes if self.result else [take]
+        if take.persons != 9:
+            return (f"<br>Probe mit {take.persons} Schnalzern: keine Punkteschätzung, "
+                    "weil der Maßstab für 9 Schnalzer gilt.")
         total = estimate_score(takes)
         if total is None:
             return "<br>Keine Punkteschätzung: zu wenige Knaller für einen vollständigen Durchgang."
@@ -635,7 +701,7 @@ class MainWindow(QtWidgets.QMainWindow):
         tone = sum(s.fault in (Fault.MISSING, Fault.WEAK) for s in t.slots)
         self.summary.setText(
             f"<span style='font-size:15pt'><b>{t.rating}</b></span> &nbsp; "
-            f"Knaller {present}/99 · Soll-Abstand {t.interval_ms:.0f} ms · Streuung {t.gap_sd_ms:.1f} ms · "
+            f"Knaller {present}/{t.expected_cracks} · Soll-Abstand {t.interval_ms:.0f} ms · Streuung {t.gap_sd_ms:.1f} ms · "
             f"{t.within_hint_pct:.0f} % innerhalb ±15 ms · Taktfehler {timing} · Tonfehler {tone}"
             + self._score_html(t)
         )
@@ -643,15 +709,20 @@ class MainWindow(QtWidgets.QMainWindow):
             it = QtWidgets.QTableWidgetItem(("?" if s.uncertain and s.fault == Fault.OK else SYMBOLS[s.fault]))
             it.setTextAlignment(QtCore.Qt.AlignCenter)
             col = QtGui.QColor(slot_color(s))
-            if slot_key(s) == "ok" and not s.uncertain:
+            if slot_key(s) in ("ok", Fault.VACANT) and not s.uncertain:
                 col.setAlpha(60)
             else:
                 col.setAlpha(170)
             it.setBackground(col)
             it.setToolTip(self._slot_text(s, names, html=False))
             self.grid.setItem(s.round - 1, s.position - 1, it)
-        self.grid.setHorizontalHeaderLabels([names[p - 1] or str(p) for p in range(1, 10)])
+        self.grid.setHorizontalHeaderLabels([(names[p - 1] or str(p)) if p <= t.persons else "frei" for p in range(1, 10)])
 
+        self.table.clearContents()
+        for p in range(t.persons + 1, 10):
+            it = QtWidgets.QTableWidgetItem(f"Nr. {p} · frei")
+            it.setForeground(QtGui.QColor("#57606a"))
+            self.table.setItem(p - 1, 0, it)
         for i, s in enumerate(t.schnalzer):
             vals = [schnalzer_label(s.position, names), f"{s.cracks}/11", fmt(s.median_level_db, 1),
                     fmt(s.expected_level_db, 1), fmt(s.mean_gap_ms, 0, " ms"),
@@ -677,7 +748,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for p in levels.misplaced:
             advice.append(f"<p style='margin:6px 0 2px 0'><b>Aufstellung prüfen:</b> {html.escape(misplaced_text(p, names))}</p>")
         if t.transition:
-            advice.append(f"<p style='margin:6px 0 2px 0'><b>Übergang Nr. 9 → Nr. 1:</b> {t.transition}</p>")
+            advice.append(f"<p style='margin:6px 0 2px 0'><b>{"Übergang Nr. 9 → Nr. 1" if t.persons == 9 else f"Lücke Nr. {t.persons} → Nr. 1"}:</b> {t.transition}</p>")
         self.advice.setHtml("".join(advice))
         self.notes.setText("\n".join(t.notes))
 
@@ -691,6 +762,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _slot_text(self, s: SlotResult, names: list[str], html: bool = True) -> str:
         b = (lambda v: f"<b>{v}</b>") if html else (lambda v: v)
+        if s.fault == Fault.VACANT:
+            return ("<br>" if html else "\n").join([f"{b(f'Nr. {s.position}')}, Runde {s.round}", "Platz nicht besetzt"])
         lines = [
             f"{b(schnalzer_label(s.position, names))}, Runde {s.round}",
             f"Bewertung: {b(LABELS[slot_key(s)])}" + (" (unsicher)" if s.uncertain else ""),
@@ -701,6 +774,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 lines.append("Startknall: gibt den Takt vor, kann nicht zu früh oder zu spät sein")
             lines += [
                 f"Abstand zum eigenen Knall der Runde davor: {fmt(s.round_gap_ms, 0, ' ms')}",
+            ]
+            diff = dict(self.take.transition_dev_ms).get(s.round) if self.take is not None else None
+            if self.take is not None and self.take.persons != 9 and diff is not None:
+                lines.append(f"Lücke zu Nr. {self.take.persons}: {fmt(s.gap_prev_ms, 0, ' ms')}"
+                             f" (Soll {fmt(s.gap_prev_ms - diff, 0, ' ms')}, {fmt(diff, 0, ' ms', sign=True)})")
+            lines += [
                 f"Takt-Abweichung: {fmt(s.deviation_ms, 0, ' ms', sign=True)}"
                 f" (eigene Linie {fmt(s.grid_deviation_ms, 0, ' ms', sign=True)}, Rundenabstand {fmt(s.gap_deviation_ms, 0, ' ms', sign=True)})",
             ]

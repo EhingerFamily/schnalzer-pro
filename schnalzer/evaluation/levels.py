@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .rules import SlotResult
+from .rules import Fault, SlotResult
 
 MISPLACED_DB = 4.0
 MIN_CRACKS = 6  # weniger gehörte Knaller ergeben keinen brauchbaren Mittelwert
@@ -25,7 +25,7 @@ FLAT_SLOPE_DB = 0.25  # darunter steigt die Lautstärke praktisch nicht an
 
 @dataclass
 class PositionLevel:
-    position: int  # 1..9
+    position: int  # 1..9, zu acht 1..8
     levels_db: list[float]  # gehörte Knaller, höchstens 11
     clipped: int
     mean_db: float | None
@@ -64,7 +64,7 @@ def _clear_conflict(a: PositionLevel, b: PositionLevel) -> bool:
     return _conflict_db(a, b) >= max(MISPLACED_DB, 2 * error)
 
 
-def _best_position(p: PositionLevel, others: list[PositionLevel]) -> int:
+def _best_position(p: PositionLevel, others: list[PositionLevel], persons: int) -> int:
     """Platz, an dem p am wenigsten aus der Reihe fällt; bei Gleichstand der nächste zum jetzigen."""
     def cost(place: int) -> float:
         # Rückt p auf einen anderen Platz, rutschen die Schnalzer dazwischen um eins auf
@@ -74,12 +74,13 @@ def _best_position(p: PositionLevel, others: list[PositionLevel]) -> int:
             total += max(0.0, o.mean_db - p.mean_db if at < place else p.mean_db - o.mean_db)
         return total
 
-    return min(range(1, 10), key=lambda q: (round(cost(q), 6), abs(q - p.position)))
+    return min(range(1, persons + 1), key=lambda q: (round(cost(q), 6), abs(q - p.position)))
 
 
 def level_overview(slots: list[SlotResult]) -> LevelOverview:
     out = []
-    for p in range(1, 10):
+    persons = 8 if any(s.fault == Fault.VACANT for s in slots) else 9
+    for p in range(1, persons + 1):
         heard = [s for s in slots if s.position == p and s.level_db is not None]
         lv = [float(s.level_db) for s in heard]
         out.append(PositionLevel(
@@ -100,6 +101,6 @@ def level_overview(slots: list[SlotResult]) -> LevelOverview:
     for p in usable:
         others = [o for o in usable if o is not p]
         if sum(_clear_conflict(p, o) for o in others) >= 2:
-            q = _best_position(p, others)
+            q = _best_position(p, others, persons)
             p.suggested = q if q != p.position else None
     return LevelOverview(out, slope)

@@ -404,3 +404,44 @@ def test_lautstaerke_reiter(fenster):
     w.levels.show_levels(level_overview(slots(lv, missing=set(range(1, 10)))), w.names())  # nichts gehört: kein Fehler
     w._clear_view()
     assert w.levels.verdict.text() == ""
+
+
+def test_probe_zu_acht_nachfragen_und_umstellen(app, monkeypatch, tmp_path):
+    from schnalzer.ui.main_window import MainWindow
+    from schnalzer.ui.record_dialog import save_recording
+
+    x, _ = make_pass(missing={k for k in range(99) if k % 9 == 8})
+    pfad = save_recording(x, SR, tmp_path)
+    w = MainWindow(Database(":memory:"))
+    texte = _antworten(monkeypatch, "Ja, 8")
+    w.open_file(str(pfad))
+    _wait_for_worker(app, w)
+    assert len(texte) == 1 and "8 Schnalzer" in texte[0]
+    assert w.db.persons(w.training_id) == 8
+    assert w.persons_box.currentData() == 8 and w.persons_box.isEnabled()
+    assert "/88" in w.summary.text() and "keine Punkteschätzung" in w.summary.text()
+    assert "frei" in w.table.item(8, 0).text()
+    assert w.grid.item(0, 8).text() == "–" and w.grid.horizontalHeaderItem(8).text() == "frei"
+    w.select_slot(8)
+    assert "nicht besetzt" in w.detail.text()
+    w.select_slot(9)
+    assert "Lücke zu Nr. 8" in w.detail.text()
+
+    w._open_history_row(0, 0)  # schon bestätigt: keine zweite Frage
+    _wait_for_worker(app, w)
+    assert len(texte) == 1 and w.result.persons == 8
+
+    w.persons_box.setCurrentIndex(w.persons_box.findData(9))
+    w.persons_box.activated.emit(0)
+    _wait_for_worker(app, w)
+    assert w.result.persons == 9 and w.db.persons(w.training_id) == 9
+    assert "/99" in w.summary.text() and w.table.item(8, 0).text() == "Nr. 9"
+    assert w.db.take_ranges(w.training_id) is None  # Durchgänge bleiben automatisch
+    assert w.history.rowCount() == 1
+
+    _antworten(monkeypatch, "Nein, 9")
+    w.open_file(str(pfad))
+    for _ in range(2):  # erste Auswertung, dann neu mit neun
+        _wait_for_worker(app, w)
+    assert w.result.persons == 9
+    w.close()
