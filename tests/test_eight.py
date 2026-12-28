@@ -31,8 +31,12 @@ def test_acht_werden_erkannt():
 def test_neun_bleiben_neun():
     x, _ = make_pass(takes=2, jitter_ms=10, missing={8, 26, 40, 62})
     assert analyze_signal(x, SR).persons == 9
-    # Nr. 5 durchgehend unhörbar ist keine Probe zu acht
-    x, _ = make_pass(missing={k for k in range(99) if k % 9 == 4})
+
+
+@pytest.mark.parametrize("silent", range(2, 9))
+def test_unhoerbarer_in_der_pass_ist_keine_probe_zu_acht(silent):
+    # Fehlt Nr. 1 durchgehend, ist das nicht von acht Schnalzern zu unterscheiden: das Programm fragt nach
+    x, _ = make_pass(jitter_ms=8, missing={k for k in range(99) if k % 9 == silent - 1})
     assert analyze_signal(x, SR).persons == 9
 
 
@@ -71,3 +75,19 @@ def test_nr1_zu_frueh_wird_trotzdem_erkannt():
     x, _ = make_pass(missing=NINTH, jitter_ms=5, offsets_ms={k: -60.0 for k in range(9, 99, 9)})
     res = analyze_signal(x, SR)
     assert res.persons == 8 and "zu früh" in res.takes[0].transition
+
+
+@pytest.mark.parametrize("persons", [8, 9])
+def test_festes_echo_wird_nicht_mitgezaehlt(persons):
+    """Wie bei der Probe vom 28.12.2026: jeder Knall kommt nach 22 und 68 ms leiser zurück."""
+    x, truth = make_pass(missing=NINTH if persons == 8 else set(), jitter_ms=15, seed=3)
+    y = x.copy()
+    for delay, drop_db in ((0.0224, 7), (0.0681, 15)):
+        d = int(delay * SR)
+        y[d:] += x[:-d] * 10 ** (-drop_db / 20)
+    res = analyze_signal(y, SR)
+    assert res.persons == persons and len(res.takes) == 1
+    found = [s.time for s in res.takes[0].slots if s.time is not None]
+    assert len(found) >= 11 * persons - 2
+    wanted = [t for k, t in enumerate(truth[0]) if persons == 9 or k not in NINTH]
+    assert sum(min(abs(t - f) for f in found) < 0.003 for t in wanted) >= 11 * persons - 5

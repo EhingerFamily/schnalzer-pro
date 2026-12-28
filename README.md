@@ -66,8 +66,12 @@ schnalzer-pro aufnahme.mp3         # öffnet die Datei gleich beim Start
 * **● Aufnehmen** (Strg+R): Mikrofon wählen, Pegel beobachten (unter −3 dB bleiben),
   starten, die ganze Probe durchlaufen lassen, beenden. Die Aufnahme wird als WAV in
   `Dokumente\SchnalzerPro\Aufnahmen` gespeichert und sofort ausgewertet.
-* **▶ Abspielen** (Leertaste): spielt den sichtbaren Ausschnitt. **Tempo** Original,
-  75 %, 50 % oder 25 %: Jeder Knaller klingt original, nur die Abstände werden gedehnt.
+* **▶ Abspielen** (Leertaste): spielt den markierten Ausschnitt, ohne Markierung den sichtbaren
+  Bereich. **Tempo** Original, 75 %, 50 %, 25 % oder 10 %: Jeder Knaller klingt original, nur
+  die Abstände werden gedehnt. **Wiederholen** spielt den Bereich in Schleife.
+* **Ausschnitt markieren** (Strg+M, oder Umschalttaste halten): in der Wellenform mit der Maus
+  über den Bereich ziehen. Die blauen Ränder lassen sich verschieben, Esc hebt die Markierung
+  auf. Unten steht, wie viele Knaller und Echos im Ausschnitt liegen.
 * **Durchgänge anpassen**: Das Programm findet Vorlauf, Durchgänge und Pausen selbst.
   Stimmt etwas nicht, die orangen Bereiche verschieben oder in der Breite ziehen,
   „+ Durchgang“ / „– Markierten entfernen“, dann „Übernehmen und neu auswerten“.
@@ -80,7 +84,7 @@ schnalzer-pro aufnahme.mp3         # öffnet die Datei gleich beim Start
 * **Durchgang**: bei Wettbewerbsaufnahmen zwischen Durchgang 1 und 2 wechseln.
 * **Wellenform**: jeder Knaller ist markiert und mit 1–9 nummeriert, Runden sind
   abwechselnd hinterlegt (R1–R11). Farbe = Bewertung (grün ok, gelb knapp, blau zu früh,
-  rot zu spät, violett zu leise, grau gestrichelt fehlt, `?` unsicher). Mausrad zoomt,
+  rot zu spät, violett zu leise, grau gestrichelt fehlt, `?` unsicher, `E` Echo). Mausrad zoomt,
   Ziehen verschiebt, Klick auf einen Marker zeigt die Details.
 * **Geschätzte Punkte und Platz**: über der Wellenform steht, was die Aufnahme beim
   Rupertigau-Preisschnalzen 2026 etwa gebracht hätte, alle Durchgänge zusammen, mit Bereich.

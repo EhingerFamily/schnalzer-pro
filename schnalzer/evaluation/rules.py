@@ -116,6 +116,7 @@ class TakeResult:
     transition: str | None = None  # Bewertung des Übergangs Nr. 9 -> Nr. 1, nur wenn auffällig
     transition_dev_ms: list[tuple[int, float]] = field(default_factory=list)  # (Runde, Abweichung) je Übergang
     persons: int = 9  # anwesende Schnalzer
+    echo_times: list[float] = field(default_factory=list)  # Zeitpunkte der erkannten Echos
 
     @property
     def expected_cracks(self) -> int:
@@ -390,7 +391,7 @@ def evaluate_take(
             and first.level_db < first.expected_level_db - 2 * th.weak_db:
         notes.append(f"Der erste Knall ist sehr leise ({first.level_db:.0f} dBFS statt etwa {first.expected_level_db:.0f}). Entweder ein schwacher Startknall oder ein Geräusch vor dem Start. Bitte anhören.")
     extras = [cracks[i] for i in alignment.extras if not cracks[i].echo_suspect]
-    echoes = sum(cracks[i].echo_suspect for i in alignment.extras)
+    echo_times = [cracks[i].time for i in alignment.extras if cracks[i].echo_suspect]
     if extras:
         notes.append(f"{len(extras)} zusätzliche Ereignisse keinem Schnalzer zugeordnet (Nachhall, Doppelknaller oder Störgeräusch).")
     n_clip = sum(s.clipped for s in slots)
@@ -403,7 +404,7 @@ def evaluate_take(
         end=present[-1].time if present else 0.0,
         interval_ms=alignment.interval * 1000,
         slots=slots, schnalzer=summaries,
-        extras=extras, echoes=echoes,
+        extras=extras, echoes=len(echo_times), echo_times=echo_times,
         gap_sd_ms=gap_sd, within_hint_pct=within, rating=_rating(gap_sd, within), notes=notes,
         transition=trans, transition_dev_ms=trans_devs, persons=persons,
     )

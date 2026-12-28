@@ -37,6 +37,7 @@ def test_nachhall_zaehlt_nicht_als_eigener_knall():
     res = analyze_signal(x, SR)
     assert res.takes[0].extras == []
     assert res.takes[0].echoes > 0
+    assert len(res.takes[0].echo_times) == res.takes[0].echoes
 
 
 def test_pegel_steigt_von_1_bis_9():

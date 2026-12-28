@@ -1,5 +1,11 @@
 **Schnalzer Pro** wertet Aufnahmen vom Schnalzen aus: Wer war zu früh, zu spät oder zu leise, und was muss besser werden?
 
+## Neu in Version 1.2
+
+- „Ausschnitt markieren“: Bereich in der Wellenform mit der Maus aufziehen und nur diesen abspielen, bis hinunter zu 10 % Tempo und auf Wunsch in Wiederholung
+- Echos von Wänden werden erkannt, nicht mehr als Knaller gezählt und in der Wellenform mit „E“ gekennzeichnet
+- Proben mit nur 8 Schnalzern werden auch bei starkem Echo erkannt
+
 ## Neu in Version 1.1
 
 - Aufnahmen im Trainingsverlauf umbenennen und löschen
