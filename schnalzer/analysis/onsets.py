@@ -10,10 +10,13 @@ Wellenform. Die Erkennung arbeitet so:
    Nachhall davor ansteigt (``rise_db``) und innerhalb der Sperrzeit das lokale
    Maximum ist. Damit zählen Nachschwinger nicht als eigener Knall.
 4. Der Zeitpunkt wird auf den Beginn des Anstiegs zurückgesetzt.
+5. Echos von Wänden kommen immer gleich lang nach dem Knall. Wiederholt sich derselbe
+   Abstand auffällig oft, gelten die leiseren Ereignisse in diesem Abstand als Echo.
 """
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass
 
 import numpy as np
@@ -33,6 +36,11 @@ class DetectorSettings:
     close_pair_s: float = 0.045  # Knaller näher beieinander gelten als unsicher
     echo_window_s: float = 0.065  # Reflexionen kommen innerhalb dieser Zeit nach dem Knall
     echo_drop_db: float = 9.0  # und sind mindestens so viel leiser
+    room_echo_max_s: float = 0.075  # festes Echo: längster gesuchter Abstand (kürzer als der Takt)
+    room_echo_drop_db: float = 4.0  # festes Echo: mindestens so viel leiser als sein Knall
+    room_echo_tol_s: float = 0.0025  # festes Echo: erlaubte Schwankung des Abstands
+    room_echo_share: float = 0.10  # festes Echo: so viele Ereignisse müssen den Abstand mindestens zeigen
+    room_echo_count: int = 3  # festes Echo: höchstens so viele verschiedene Abstände
 
 
 @dataclass
@@ -52,6 +60,50 @@ def _envelope(x: np.ndarray, sr: int, highpass_hz: float) -> tuple[np.ndarray, i
     n = len(hp) // hop
     env = np.abs(hp[: n * hop]).reshape(n, hop).max(axis=1) + 1e-9
     return 20 * np.log10(env), hop
+
+
+def _main_echo_delay(cracks: list[Crack], s: DetectorSettings) -> float | None:
+    """Abstand (s), in dem auf einen Knall immer wieder ein leiseres Ereignis folgt, sonst None.
+
+    Menschen treffen denselben Abstand nicht auf wenige Millisekunden genau, eine Wand schon. Ein Abstand zählt
+    deshalb nur, wenn er viel häufiger vorkommt als die übrigen Abstände.
+    """
+    delays = np.array([
+        b.time - a.time
+        for i, a in enumerate(cracks)
+        for b in itertools.takewhile(lambda c: c.time - a.time <= s.room_echo_max_s, cracks[i + 1 :])
+        if b.level_db <= a.level_db - s.room_echo_drop_db
+    ])
+    if not len(delays):
+        return None
+    near = np.abs(delays[:, None] - delays[None, :]) <= s.room_echo_tol_s
+    counts = near.sum(axis=1)
+    best = int(np.argmax(counts))
+    # Vergleich: so viele lägen im Fenster, wenn die übrigen Abstände gleichmäßig verteilt wären
+    chance = (len(delays) - counts[best]) * 2 * s.room_echo_tol_s / (s.room_echo_max_s - s.refractory_s)
+    if counts[best] < max(10.0, s.room_echo_share * len(cracks)) or counts[best] < 3 * chance:
+        return None
+    return float(np.median(delays[near[best]]))
+
+
+def mark_room_echoes(cracks: list[Crack], s: DetectorSettings) -> list[float]:
+    """Kennzeichnet feste Echos und gibt ihre Abstände (s) zurück, das deutlichste zuerst.
+
+    Mehrere Wände ergeben mehrere Abstände. Nach jedem Fund zählen die erkannten Echos nicht
+    mehr mit, dadurch tritt der nächste Abstand deutlicher hervor.
+    """
+    found: list[float] = []
+    while len(found) < s.room_echo_count:
+        real = [c for c in cracks if not c.echo_suspect]
+        delay = _main_echo_delay(real, s)
+        if delay is None:
+            break
+        found.append(delay)
+        for i, a in enumerate(real):
+            for b in itertools.takewhile(lambda c: c.time - a.time <= delay + s.room_echo_tol_s, real[i + 1 :]):
+                if b.time - a.time >= delay - s.room_echo_tol_s and b.level_db <= a.level_db - s.room_echo_drop_db:
+                    b.echo_suspect = True
+    return found
 
 
 def detect_cracks(
@@ -119,6 +171,7 @@ def detect_cracks(
             c.echo_suspect = True
         else:
             last_real = c
+    mark_room_echoes(cracks, s)
     real = [c for c in cracks if not c.echo_suspect]
     for a, b in zip(real, real[1:]):
         if b.time - a.time < s.close_pair_s:

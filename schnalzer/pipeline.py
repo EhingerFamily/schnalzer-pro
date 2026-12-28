@@ -70,18 +70,14 @@ def analyze_signal(
         used_ranges.append((a, b))
         groups.append((group, estimate_interval(group)))
 
-    def align_all(n: int, **changes) -> list:
-        return [align(g, iv, replace(s.alignment, persons=n, **changes)) for g, iv in groups]
-
     detected = persons is None
     if detected:
-        # Zum Erkennen ohne den größeren Spielraum für Nr. 1, sonst passt auch manche Pass zu neunt zu acht
-        eights = align_all(8, gap_sigma_s=s.alignment.sigma_s)
-        votes = sum(looks_like_eight(g, nine, eight) for (g, _), nine, eight in zip(groups, align_all(9), eights))
+        votes = sum(looks_like_eight(g, s.alignment) for g, _ in groups)
         persons = 8 if votes * 2 > len(groups) else 9
 
     takes: list[TakeResult] = []
-    for (group, _), al in zip(groups, align_all(persons)):
+    for group, interval in groups:
+        al = align(group, interval, replace(s.alignment, persons=persons))
         shift = 0
         if persons == s.alignment.positions:  # zu acht zeigt schon die Lücke, wo die Runde beginnt
             al, shift = refine_phase(group, al, s.alignment.positions)

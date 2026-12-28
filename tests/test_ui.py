@@ -445,3 +445,86 @@ def test_probe_zu_acht_nachfragen_und_umstellen(app, monkeypatch, tmp_path):
         _wait_for_worker(app, w)
     assert w.result.persons == 9
     w.close()
+
+
+@pytest.fixture
+def geladen(app):
+    from schnalzer.ui.main_window import MainWindow
+
+    w = MainWindow(Database(":memory:"))
+    x, _ = make_pass()
+    w.show_result("t.wav", x, SR, analyze_signal(x, SR))
+    w.resize(1300, 850)
+    w.show()
+    app.processEvents()
+    yield w
+    w.close()
+
+
+def _ziehen(app, w, a: float, b: float, taste=None) -> None:
+    """Zieht mit der linken Maustaste in der Wellenform von a bis b (Sekunden)."""
+    from PySide6 import QtCore
+    from PySide6.QtTest import QTest
+
+    taste = taste or QtCore.Qt.NoModifier
+    vb, vp = w.wave.getViewBox(), w.wave.viewport()
+
+    def punkt(t):
+        return w.wave.mapFromScene(vb.mapViewToScene(QtCore.QPointF(t, -0.5)))
+
+    punkte = [punkt(a + (b - a) * i / 5) for i in range(6)]  # vorher, denn beim Verschieben wandert die Ansicht
+    QTest.mousePress(vp, QtCore.Qt.LeftButton, taste, punkte[0])
+    for p in punkte[1:]:
+        QTest.mouseMove(vp, p, 20)
+        app.processEvents()
+    QTest.mouseRelease(vp, QtCore.Qt.LeftButton, taste, punkte[-1])
+    app.processEvents()
+
+
+def test_ausschnitt_markieren_und_nur_diesen_abspielen(app, geladen, monkeypatch):
+    w = geladen
+    gespielt = []
+    monkeypatch.setattr(w.player, "play", lambda x, sr, a, b, speed, onsets: gespielt.append((a, b, speed)) or True)
+    vorher = w.wave.visible_range()
+    w.act_select.setChecked(True)
+    _ziehen(app, w, 2.0, 3.0)
+    a, b = w.wave.selection()
+    assert a == pytest.approx(2.0, abs=0.03) and b == pytest.approx(3.0, abs=0.03)
+    assert w.wave.visible_range() == pytest.approx(vorher)  # markiert, nicht verschoben
+    assert "Knaller" in w.statusBar().currentMessage()
+    assert "Ausschnitt" in w.act_play.text() and w.act_unselect.isVisible()
+
+    w.speed_box.setCurrentIndex(w.speed_box.findData(0.1))
+    w.toggle_play()
+    assert gespielt == [(a, b, 0.1)]
+    w.player.finished.emit()
+    assert len(gespielt) == 1
+    w.act_loop.setChecked(True)
+    w.player.finished.emit()
+    assert gespielt[1:] == [(a, b, 0.1)]
+
+    w.act_unselect.trigger()
+    assert w.wave.selection() is None and w.act_play.text() == "▶ Abspielen"
+    w.toggle_play()
+    assert gespielt[-1][:2] == pytest.approx(vorher)
+
+
+def test_ziehen_ohne_markieren_verschiebt_die_ansicht(app, geladen):
+    w = geladen
+    w.wave.zoom_to(3.0, 6.0)
+    _ziehen(app, w, 4.0, 5.0)
+    assert w.wave.selection() is None
+    assert w.wave.visible_range()[0] == pytest.approx(2.0, abs=0.1)
+
+
+def test_markierung_faellt_bei_neuer_aufnahme_und_beim_anpassen_weg(app, geladen):
+    w = geladen
+    w.wave.set_selection(2.0, 3.0)
+    w.act_edit.setChecked(True)
+    assert w.wave.selection() is None
+    w.act_select.setChecked(True)
+    assert not w.wave.is_editing() and not w.act_edit.isChecked()
+    w.wave.set_selection(2.0, 3.0)
+    x, _ = make_pass(seed=2)
+    w.show_result("neu.wav", x, SR, analyze_signal(x, SR))
+    assert w.wave.selection() is None

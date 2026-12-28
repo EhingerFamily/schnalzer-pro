@@ -9,8 +9,12 @@
 4. Sperrzeit 15 ms: innerhalb davon zählt nur die lautere Spitze.
 5. **Nachhall/Reflexion:** Ein Kandidat bis 65 ms nach einem Knall, der mindestens
    9 dB leiser ist, wird als Nachhall markiert. Er wird nur im Notfall einem Platz zugeordnet.
-6. **Doppelknaller:** Zwei echte Knaller näher als 45 ms werden als unsicher markiert.
-7. Pegel: RMS der ersten 10 ms in dBFS. Übersteuerung wird markiert.
+6. **Festes Echo:** Eine Wand wirft jeden Knall nach derselben Zeit zurück, Menschen treffen einen
+   Abstand nicht so genau. Folgt bei mindestens 10 % der Ereignisse (und mindestens zehnmal) im selben
+   Abstand (± 2,5 ms, bis 75 ms) ein mindestens 4 dB leiseres Ereignis, gelten alle diese als Echo.
+   Bis zu drei Abstände werden gesucht. Beispiel Probe vom 28.12.2026: 22 und 68 ms.
+7. **Doppelknaller:** Zwei echte Knaller näher als 45 ms werden als unsicher markiert.
+8. Pegel: RMS der ersten 10 ms in dBFS. Übersteuerung wird markiert.
 
 ## 2. Durchgänge (`analysis/takes.py`)
 
@@ -22,6 +26,10 @@ Die Pass ist ein Raster aus 99 Plätzen. Eine dynamische Programmierung sucht di
 Zuordnung mit den geringsten Kosten für: Abweichung vom Soll-Abstand, leere Plätze
 (fehlender Knaller) und übrige Kandidaten (Nachhall, Störung). Ein einzelner fehlender
 oder doppelter Knaller verschiebt damit die Nummerierung nicht.
+
+**Zu acht oder zu neunt?** Mit den deutlichen Knallern (höchstens 15 dB unter dem mittleren) wird die
+Pass einmal mit neun und einmal mit acht Schnalzern zugeordnet. Zu acht gilt, wenn das klar besser
+passt, höchstens drei Knaller übrig bleiben und vor Nr. 1 wirklich eine Lücke ist.
 
 Fehlt der erste oder letzte Knaller, entscheidet der Lautstärkeverlauf (Nr. 1 leise,
 Nr. 9 laut), wo die Pass beginnt. Das wird im Ergebnis vermerkt.

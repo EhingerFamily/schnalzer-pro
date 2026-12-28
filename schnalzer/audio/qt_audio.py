@@ -32,6 +32,7 @@ class Player(QtCore.QObject):
 
     positionChanged = QtCore.Signal(float)
     playingChanged = QtCore.Signal(bool)
+    finished = QtCore.Signal()  # bis zum Ende gespielt, nicht von Hand gestoppt
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -102,6 +103,7 @@ class Player(QtCore.QObject):
         overdue = time.monotonic() - self._t_started > self._duration_s + 1.0
         if finished and (idle or overdue):
             self.stop()
+            self.finished.emit()
 
 
 class Recorder(QtCore.QObject):

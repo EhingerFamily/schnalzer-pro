@@ -20,11 +20,12 @@ doppelte Abstand. Mit ``persons=8`` kostet dieser Platz nichts und wird nie bele
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from .onsets import Crack
+from .takes import estimate_interval
 
 
 @dataclass
@@ -130,17 +131,44 @@ def align(cracks: list[Crack], interval: float, settings: AlignmentSettings | No
     return Alignment(slots, extras, interval, total)
 
 
-DETECT_MARGIN = 45.0  # so viel günstiger (rund 5 fehlende Knaller) muss die Zuordnung zu acht sein
+DETECT_MARGIN = 50.0  # so viel günstiger muss die Zuordnung zu acht sein (echte Probe zu acht: 77)
+DETECT_MAX_LEFTOVER = 3  # so viele deutliche Knaller dürfen zu acht höchstens übrig bleiben
+DETECT_MIN_GAP = 1.25  # Lücke zwischen Nr. 8 und Nr. 1, gemessen am üblichen Abstand
+CLEAR_DB = 15.0  # deutlich: höchstens so viel leiser als der mittlere Knall
 
 
-def looks_like_eight(cracks: list[Crack], nine: Alignment, eight: Alignment) -> bool:
-    """Passt ein Durchgang deutlich besser zu acht Schnalzern mit Lücke hinter Nr. 8?
+def looks_like_eight(cracks: list[Crack], settings: AlignmentSettings | None = None) -> bool:
+    """Passt ein Durchgang besser zu acht Schnalzern mit Lücke hinter Nr. 8?
 
-    Der Durchgang muss mit Nr. 1 beginnen. Sonst sähe ein durchgehend unhörbarer Schnalzer
-    in der Mitte wie eine verschobene Pass zu acht aus. Ein durchgehend unhörbarer Neunter
-    ist nicht zu unterscheiden, deshalb fragt das Programm nach.
+    Es zählen nur deutliche Knaller. Sonst füllt ein leises Echo von Nr. 8 den Platz von Nr. 9,
+    der doch der lauteste sein müsste.
+
+    Schnalzt ein Neunter mit, bleiben zu acht viele deutliche Knaller übrig. Der Durchgang muss
+    außerdem mit Nr. 1 beginnen und die Lücke wirklich vor Nr. 1 haben. Sonst sähe ein durchgehend
+    unhörbarer Schnalzer in der Mitte wie eine verschobene Pass zu acht aus. Ein durchgehend
+    unhörbarer Neunter ist nicht zu unterscheiden, deshalb fragt das Programm nach. Von 125
+    Wettbewerbsaufnahmen 2026 (alle zu neunt) trifft das sechs, bei denen Nr. 9 oft kaum zu hören ist.
     """
-    return bool(cracks) and eight.slots[0] is not None and eight.cost + DETECT_MARGIN < nine.cost
+    s = settings or AlignmentSettings()
+    real = [c for c in cracks if not c.echo_suspect]
+    if not real:
+        return False
+    median = np.median([c.level_db for c in real])
+    clear = [c for c in real if c.level_db > median - CLEAR_DB]
+    interval = estimate_interval(clear)
+    nine = align(clear, interval, replace(s, persons=s.positions))
+    # Kostenvergleich ohne den größeren Spielraum für Nr. 1, sonst passt auch manche Pass zu neunt zu acht
+    strict = align(clear, interval, replace(s, persons=8, gap_sigma_s=s.sigma_s))
+    if strict.cost + DETECT_MARGIN >= nine.cost:
+        return False
+    eight = align(clear, interval, replace(s, persons=8))
+    first = eight.slots[0]
+    if first is None or len(eight.extras) > DETECT_MAX_LEFTOVER or any(i < first for i in eight.extras):
+        return False
+    gaps = [clear[b].time - clear[a].time
+            for a, b in zip(eight.slots[7 :: s.positions], eight.slots[s.positions :: s.positions])
+            if a is not None and b is not None]
+    return bool(gaps) and float(np.median(gaps)) >= DETECT_MIN_GAP * interval
 
 
 def refine_phase(cracks: list[Crack], al: Alignment, positions: int = 9, margin: float = 0.1) -> tuple[Alignment, int]:

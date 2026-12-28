@@ -102,6 +102,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.player = Player(self)
         self.player.positionChanged.connect(self.wave_playhead)
         self.player.playingChanged.connect(self._playing_changed)
+        self.player.finished.connect(self._play_finished)
 
         self._build_toolbar()
         self._build_central()
@@ -168,18 +169,37 @@ class MainWindow(QtWidgets.QMainWindow):
         tb2.addSeparator()
         self.act_play = QtGui.QAction("▶ Abspielen", self)
         self.act_play.setShortcut(QtCore.Qt.Key_Space)
-        self.act_play.setToolTip("Spielt den sichtbaren Ausschnitt der Wellenform ab (Leertaste)")
+        self.act_play.setToolTip("Spielt den markierten Ausschnitt ab, ohne Markierung den sichtbaren Bereich (Leertaste)")
         self.act_play.triggered.connect(self.toggle_play)
         tb2.addAction(self.act_play)
         tb2.addWidget(QtWidgets.QLabel(" Tempo: "))
         self.speed_box = QtWidgets.QComboBox()
-        for label, v in [("Original", 1.0), ("75 %", 0.75), ("50 %", 0.5), ("25 %", 0.25)]:
+        for label, v in [("Original", 1.0), ("75 %", 0.75), ("50 %", 0.5), ("25 %", 0.25), ("10 %", 0.1)]:
             self.speed_box.addItem(label, v)
         self.speed_box.setToolTip(
             "Langsamer abspielen: Jeder Knaller klingt original, nur die Abstände werden gedehnt.\n"
             "So hört man, wer zu früh oder zu spät kommt."
         )
         tb2.addWidget(self.speed_box)
+        self.act_loop = QtGui.QAction("Wiederholen", self)
+        self.act_loop.setCheckable(True)
+        self.act_loop.setToolTip("Spielt den Ausschnitt immer wieder ab, bis du auf Stopp klickst")
+        tb2.addAction(self.act_loop)
+        tb2.addSeparator()
+        self.act_select = QtGui.QAction("Ausschnitt markieren", self)
+        self.act_select.setCheckable(True)
+        self.act_select.setShortcut("Ctrl+M")
+        self.act_select.setToolTip(
+            "Mit gedrückter Maustaste über die Wellenform ziehen. Die blauen Ränder lassen sich danach verschieben.\n"
+            "Ohne diesen Knopf: Umschalttaste halten und ziehen."
+        )
+        self.act_select.toggled.connect(self._toggle_select_mode)
+        tb2.addAction(self.act_select)
+        self.act_unselect = QtGui.QAction("Markierung aufheben", self)
+        self.act_unselect.setShortcut(QtCore.Qt.Key_Escape)
+        self.act_unselect.triggered.connect(lambda: self.wave.clear_selection())
+        self.act_unselect.setVisible(False)
+        tb2.addAction(self.act_unselect)
         tb2.addSeparator()
         self.act_edit = QtGui.QAction("Durchgänge anpassen", self)
         self.act_edit.setCheckable(True)
@@ -208,11 +228,12 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.wave = WaveformView()
         self.wave.slotClicked.connect(self.select_slot)
+        self.wave.selectionChanged.connect(self._selection_changed)
         self.wave.setMinimumHeight(170)
 
         legend = QtWidgets.QLabel(
             "  ".join(f'<span style="color:{COLORS[k]}">■</span> {LABELS[k]}' for k in LABELS if k != Fault.VACANT)
-            + '  &nbsp; <b>?</b> unsicher &nbsp; · · · nicht zugeordnet &nbsp;&nbsp; Mausrad: Zoom, Ziehen: schieben, Klick: Details'
+            + '  &nbsp; <b>?</b> unsicher &nbsp; · · · nicht zugeordnet &nbsp; <b>E</b> Echo &nbsp;&nbsp; Mausrad: Zoom, Ziehen: schieben, Klick: Details'
         )
         # Ohne dies gibt die Legende eine Mindestbreite vor, die auf kleinen Bildschirmen zu groß ist
         legend.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
@@ -819,10 +840,13 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.player.is_playing():
             self.player.stop()
             return
+        self._play()
+
+    def _play(self) -> None:
         if self.x is None:
             return
-        a, b = self.wave.visible_range()
-        if b - a < 0.05:
+        a, b = self.wave.selection() or self.wave.visible_range()
+        if b - a < 0.02:
             return
         onsets = self.result.crack_times if self.result else []
         if not self.player.play(self.x, self.sr, a, b, float(self.speed_box.currentData()), onsets):
@@ -832,9 +856,41 @@ class MainWindow(QtWidgets.QMainWindow):
         self.wave.set_playhead(t)
 
     def _playing_changed(self, playing: bool) -> None:
-        self.act_play.setText("■ Stopp" if playing else "▶ Abspielen")
+        self._update_play_text()
         if not playing:
             self.wave.set_playhead(None)
+
+    def _play_finished(self) -> None:
+        if self.act_loop.isChecked():
+            self._play()
+
+    def _update_play_text(self) -> None:
+        self.act_play.setText("■ Stopp" if self.player.is_playing() else
+                              "▶ Ausschnitt abspielen" if self.wave.selection() else "▶ Abspielen")
+
+    # Ausschnitt markieren --------------------------------------------------
+    def _toggle_select_mode(self, on: bool) -> None:
+        if on and self.act_edit.isChecked():
+            self._end_edit_mode(apply=False)
+        self.wave.set_select_mode(on)
+        if on:
+            self.statusBar().showMessage("Mit gedrückter Maustaste über die Wellenform ziehen, dann „Ausschnitt abspielen“ (Leertaste).")
+
+    def _selection_changed(self) -> None:
+        sel = self.wave.selection()
+        self.act_unselect.setVisible(sel is not None)
+        self._update_play_text()
+        if sel is None:
+            self.statusBar().clearMessage()
+            return
+        a, b = sel
+        text = f"Ausschnitt {a:.2f} bis {b:.2f} s ({(b - a) * 1000:.0f} ms)"
+        if self.take is not None:
+            cracks = sum(s.time is not None and a <= s.time <= b for s in self.take.slots)
+            echoes = sum(a <= t <= b for t in self.take.echo_times)
+            others = sum(a <= c.time <= b for c in self.take.extras)
+            text += f": {cracks} Knaller, {echoes} Echos, {others} nicht zugeordnet"
+        self.statusBar().showMessage(text)
 
     # Durchgänge anpassen ---------------------------------------------------
     def _toggle_edit_mode(self, on: bool) -> None:
@@ -842,6 +898,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if self.x is None:
                 self.act_edit.setChecked(False)
                 return
+            self.act_select.setChecked(False)
             ranges = self.result.take_ranges if self.result else []
             self.wave.begin_edit(ranges)
             self.statusBar().showMessage(

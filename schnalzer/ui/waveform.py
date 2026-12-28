@@ -12,13 +12,49 @@ from .style import slot_color
 pg.setConfigOptions(antialias=False, background="w", foreground="#24292f")
 
 
+MIN_SELECTION_S = 0.02  # kürzer ist ein verwackelter Klick
+
+
+class _SelectViewBox(pg.ViewBox):
+    """Ziehen markiert einen Ausschnitt, wenn das Markieren an ist oder die Umschalttaste gedrückt ist."""
+
+    dragged = QtCore.Signal(float, float, bool)  # Anfang, Ende (s), Maustaste losgelassen?
+
+    def __init__(self):
+        super().__init__()
+        self.select_mode = False
+        self._selecting = False
+
+    def mouseDragEvent(self, ev, axis=None) -> None:
+        if ev.isStart():
+            shift = bool(ev.modifiers() & QtCore.Qt.ShiftModifier)
+            self._selecting = axis is None and ev.button() == QtCore.Qt.LeftButton and (self.select_mode or shift)
+        if not self._selecting:
+            super().mouseDragEvent(ev, axis)
+            return
+        ev.accept()
+        a, b = sorted((self.mapToView(ev.buttonDownPos()).x(), self.mapToView(ev.pos()).x()))
+        self.dragged.emit(a, b, ev.isFinish())
+        if ev.isFinish():
+            self._selecting = False
+
+
 class WaveformView(pg.PlotWidget):
     """Zeigt die Aufnahme. Ein Klick auf einen Marker meldet den Platz (0..98)."""
 
     slotClicked = QtCore.Signal(int)
+    selectionChanged = QtCore.Signal()
 
     def __init__(self, parent=None):
-        super().__init__(parent)
+        super().__init__(parent, viewBox=_SelectViewBox())
+        self._selection = pg.LinearRegionItem((0, 0), movable=True, brush=pg.mkBrush(9, 105, 218, 55),
+                                              hoverBrush=pg.mkBrush(9, 105, 218, 75), pen=pg.mkPen("#0969da", width=2))
+        self._selection.setZValue(12)
+        self._selection.hide()
+        self.addItem(self._selection, ignoreBounds=True)
+        self._has_selection = False
+        self._selection.sigRegionChanged.connect(lambda: self.selectionChanged.emit())
+        self.getViewBox().dragged.connect(self._drag_selection)
         self.setMenuEnabled(False)
         self.showGrid(x=True, y=False, alpha=0.15)
         self.setLabel("bottom", "Zeit", units="s")
@@ -69,6 +105,8 @@ class WaveformView(pg.PlotWidget):
         t = np.arange(len(y), dtype=np.float64) / sr
         self._curve.setData(t, y)
         self._duration = len(y) / sr
+        self.clear_selection()
+        self._selection.setBounds((0, self._duration))
         self.getViewBox().setLimits(xMin=-0.5, xMax=self._duration + 0.5)
         self.setXRange(0, self._duration, padding=0.01)
 
@@ -134,6 +172,14 @@ class WaveformView(pg.PlotWidget):
             line = pg.InfiniteLine(pos=c.time, angle=90, movable=False, pen=pg.mkPen("#afb8c1", width=1, style=QtCore.Qt.DotLine))
             self.addItem(line)
             self._items.append(line)
+        for t in take.echo_times:
+            line = pg.InfiniteLine(pos=t, angle=90, movable=False, pen=pg.mkPen("#afb8c1", width=1, style=QtCore.Qt.DotLine))
+            self.addItem(line)
+            self._items.append(line)
+            lbl = pg.TextItem("E", color="#6e7781", anchor=(0.5, 0))
+            lbl.setPos(t, 0.95)
+            self.addItem(lbl)
+            self._labels.append(lbl)
         self._slot_times = np.array(times, dtype=float)
         self.zoom_to(take.start - 0.3, take.end + 0.3)
 
@@ -145,13 +191,46 @@ class WaveformView(pg.PlotWidget):
         self._playhead.setPos(t)
         self._playhead.show()
         (x0, x1), _ = self.viewRange()
-        if t > x1:  # mitlaufen
+        if t > x1 or t < x0:  # mitlaufen
             w = x1 - x0
             self.setXRange(t - 0.1 * w, t + 0.9 * w, padding=0)
 
     def visible_range(self) -> tuple[float, float]:
         (x0, x1), _ = self.viewRange()
         return max(0.0, x0), min(self._duration, x1)
+
+    # Ausschnitt markieren -------------------------------------------------
+    def set_select_mode(self, on: bool) -> None:
+        self.getViewBox().select_mode = on
+        self.viewport().setCursor(QtCore.Qt.IBeamCursor if on else QtCore.Qt.ArrowCursor)
+
+    def _drag_selection(self, a: float, b: float, finished: bool) -> None:
+        if self._regions:  # beim Anpassen der Durchgänge gibt es keinen Ausschnitt
+            return
+        a, b = max(0.0, a), min(self._duration, b)
+        if b - a >= MIN_SELECTION_S:
+            self.set_selection(a, b)
+        elif finished:
+            self.clear_selection()
+
+    def set_selection(self, a: float, b: float) -> None:
+        self._has_selection = True
+        self._selection.show()
+        self._selection.setRegion((a, b))
+        self.selectionChanged.emit()
+
+    def clear_selection(self) -> None:
+        if self._has_selection:
+            self._has_selection = False
+            self._selection.hide()
+            self.selectionChanged.emit()
+
+    def selection(self) -> tuple[float, float] | None:
+        """Markierter Ausschnitt in Sekunden, None ohne Markierung."""
+        if not self._has_selection:
+            return None
+        a, b = (float(v) for v in self._selection.getRegion())
+        return (a, b) if b - a >= MIN_SELECTION_S else None
 
     # Durchgänge von Hand anpassen ----------------------------------------
     REGION_BRUSH = (251, 133, 0, 45)
@@ -165,6 +244,7 @@ class WaveformView(pg.PlotWidget):
 
     def begin_edit(self, ranges: list[tuple[float, float]]) -> None:
         self.end_edit()
+        self.clear_selection()
         self._set_markers_visible(False)  # Marker würden die Bereiche verdecken
         for a, b in ranges:
             self.add_region(a, b)
