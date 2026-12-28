@@ -131,7 +131,7 @@ def align(cracks: list[Crack], interval: float, settings: AlignmentSettings | No
     return Alignment(slots, extras, interval, total)
 
 
-DETECT_MARGIN = 50.0  # so viel günstiger muss die Zuordnung zu acht sein (Aufnahmen zu neunt: bis 43, echte Probe zu acht: 77)
+DETECT_MARGIN = 50.0  # so viel günstiger muss die Zuordnung zu acht sein (echte Probe zu acht: 77)
 DETECT_MAX_LEFTOVER = 3  # so viele deutliche Knaller dürfen zu acht höchstens übrig bleiben
 DETECT_MIN_GAP = 1.25  # Lücke zwischen Nr. 8 und Nr. 1, gemessen am üblichen Abstand
 CLEAR_DB = 15.0  # deutlich: höchstens so viel leiser als der mittlere Knall
@@ -146,7 +146,8 @@ def looks_like_eight(cracks: list[Crack], settings: AlignmentSettings | None = N
     Schnalzt ein Neunter mit, bleiben zu acht viele deutliche Knaller übrig. Der Durchgang muss
     außerdem mit Nr. 1 beginnen und die Lücke wirklich vor Nr. 1 haben. Sonst sähe ein durchgehend
     unhörbarer Schnalzer in der Mitte wie eine verschobene Pass zu acht aus. Ein durchgehend
-    unhörbarer Neunter ist nicht zu unterscheiden, deshalb fragt das Programm nach.
+    unhörbarer Neunter ist nicht zu unterscheiden, deshalb fragt das Programm nach. Von 125
+    Wettbewerbsaufnahmen 2026 (alle zu neunt) trifft das sechs, bei denen Nr. 9 oft kaum zu hören ist.
     """
     s = settings or AlignmentSettings()
     real = [c for c in cracks if not c.echo_suspect]
